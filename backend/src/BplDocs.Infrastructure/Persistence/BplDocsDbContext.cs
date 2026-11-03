@@ -28,7 +28,11 @@ public sealed class BplDocsDbContext(DbContextOptions<BplDocsDbContext> options)
     public DbSet<ReferenceCounter> ReferenceCounters => Set<ReferenceCounter>();
 
     public static BplDocsDbContext Create(string connectionString) =>
-        new(new DbContextOptionsBuilder<BplDocsDbContext>().UseNpgsql(connectionString).UseSnakeCaseNamingConvention().Options);
+        new((DbContextOptions<BplDocsDbContext>)Configure(new DbContextOptionsBuilder<BplDocsDbContext>(), connectionString).Options);
+
+    /// Single place for provider options; also used by the API's AddDbContext and the design-time factory.
+    public static DbContextOptionsBuilder Configure(DbContextOptionsBuilder b, string connectionString) =>
+        b.UseNpgsql(connectionString).UseSnakeCaseNamingConvention();
 
     protected override void OnModelCreating(ModelBuilder b) => ModelConfiguration.Apply(b);
 }

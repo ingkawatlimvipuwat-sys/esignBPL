@@ -1,5 +1,6 @@
 using BplDocs.Domain.Access;
 using BplDocs.Domain.Organization;
+using BplDocs.Domain.Documents;
 using BplDocs.Infrastructure.Persistence;
 using BplDocs.Integration.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -41,6 +42,22 @@ public class VisibilityParityTests(PostgresDatabase db) : IClassFixture<Postgres
         // (a) holds a disabled role that is excluded, and has a direct user grant: exclusion must win.
         var disabledExcluded = await s.UserAsync("disabled-role-excluded", specialOff, s.Legal, ct: ct);
 
+        // (4) group-kind exclusion beats a user grant; revoked grant no longer grants; several memberships.
+        var blockedGroup = new Group { Id = Guid.NewGuid(), Name = "Blocked" };
+        ctx.Groups.Add(blockedGroup); await ctx.SaveChangesAsync(ct);
+        var groupExcluded = await s.UserAsync("group-excluded", s.EmployeeRole, s.Legal, groups: [blockedGroup.Id], ct: ct);
+        var revokedGrantee = await s.UserAsync("revoked-grantee", s.EmployeeRole, s.Legal, ct: ct);
+        var multi = await s.UserAsync("multi", s.AdminRole, s.Finance, ct: ct);
+        await s.AddMembershipAsync(multi, s.EmployeeRole, s.Legal, ct);
+        await s.DocumentAsync("group excluded, user granted", creator.Id, s.Legal, ct,
+            (PrincipalKind.Group, blockedGroup.Id, AccessEffect.Exclude),
+            (PrincipalKind.User, groupExcluded.Id, AccessEffect.Grant));
+        var revokedDoc = await s.DocumentAsync("revoked grant", creator.Id, s.Legal, ct,
+            (PrincipalKind.User, revokedGrantee.Id, AccessEffect.Grant));
+        var revokedEntry = await ctx.AccessEntries.SingleAsync(a => a.DocumentId == revokedDoc.Id, ct);
+        revokedEntry.RevokedAt = DateTimeOffset.UtcNow; revokedEntry.RevokedBy = creator.Id; await ctx.SaveChangesAsync(ct);
+        await s.DocumentAsync("legal doc", creator.Id, s.Legal, ct);
+
         await s.DocumentAsync("plain finance", creator.Id, s.Finance, ct);
         await s.DocumentAsync("legal with exclusions", creator.Id, s.Legal, ct,
             (PrincipalKind.User, vpExcluded.Id, AccessEffect.Exclude),
@@ -61,7 +78,7 @@ public class VisibilityParityTests(PostgresDatabase db) : IClassFixture<Postgres
         await s.DocumentAsync("unknown-kind grant", creator.Id, s.Finance, ct, ((PrincipalKind)99, stranger.Id, AccessEffect.Grant));
 
         var users = new[] { md, mdDisabled, vp, vpExcluded, vpDeptScoped, finAdmin, creator, auditor, auditorExcluded, stranger,
-                            tech, records, reviewerUser, reviewerOffUser, disabledExcluded };
+                            tech, records, reviewerUser, reviewerOffUser, disabledExcluded, groupExcluded, revokedGrantee, multi };
         var docs = await ctx.Documents.Include(d => d.AccessEntries).AsNoTracking().ToListAsync(ct);
 
         foreach (var u in users)
@@ -70,7 +87,7 @@ public class VisibilityParityTests(PostgresDatabase db) : IClassFixture<Postgres
             actor.ShouldNotBeNull();
             var sqlVisible = (await ctx.Documents.VisibleTo(actor).Select(d => d.Id).ToListAsync(ct)).ToHashSet();
             foreach (var d in docs)
-                sqlVisible.Contains(d.Id).ShouldBe(DocumentAccessPolicy.CanView(actor, d.ToFacts()), $"{u.DisplayName} / {d.Title}");
+                sqlVisible.Contains(d.Id).ShouldBe(DocumentAccessPolicy.CanView(actor, TestFacts.From(d)), $"{u.DisplayName} / {d.Title}");
         }
 
         // Explicit expectations so the parity test cannot pass vacuously.
@@ -87,6 +104,10 @@ public class VisibilityParityTests(PostgresDatabase db) : IClassFixture<Postgres
         (await Sees(vpExcluded, "legal with exclusions")).ShouldBeFalse();
         (await Sees(vpDeptScoped, "legal with exclusions")).ShouldBeFalse();
         (await Sees(vp, "unknown-kind exclude")).ShouldBeFalse();
+        (await Sees(groupExcluded, "group excluded, user granted")).ShouldBeFalse();
+        (await Sees(revokedGrantee, "revoked grant")).ShouldBeFalse();
+        (await Sees(multi, "plain finance")).ShouldBeTrue();      // admin of Finance
+        (await Sees(multi, "legal doc")).ShouldBeFalse();         // only an employee in Legal
     }
 
     [Fact]
@@ -101,5 +122,21 @@ public class VisibilityParityTests(PostgresDatabase db) : IClassFixture<Postgres
         entry.RevokedAt = DateTimeOffset.UtcNow; entry.RevokedBy = vp.Id; await ctx.SaveChangesAsync(ct);
         var actor = (await ActorLoader.LoadAsync(ctx, vp.Id, ct))!;
         (await ctx.Documents.VisibleTo(actor).AnyAsync(x => x.Id == d.Id, ct)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task LoadFactsAsync_reads_active_entries_from_the_database()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = BplDocsDbContext.Create(db.ConnectionString);
+        var s = new Seed(ctx); await s.BaseAsync(ct);
+        var vp = await s.UserAsync("vp3", s.VpRole, null, ct: ct);
+        var d = await s.DocumentAsync("facts", Guid.NewGuid(), s.Finance, ct, (PrincipalKind.User, vp.Id, AccessEffect.Exclude));
+        var actor = (await ActorLoader.LoadAsync(ctx, vp.Id, ct))!;
+
+        var facts = await ctx.LoadFactsAsync(d.Id, ct);
+        facts.ShouldNotBeNull();
+        DocumentAccessPolicy.CanView(actor, facts).ShouldBeFalse();
+        (await ctx.LoadFactsAsync(Guid.NewGuid(), ct)).ShouldBeNull();
     }
 }

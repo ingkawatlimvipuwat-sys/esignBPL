@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace BplDocs.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(BplDocsDbContext))]
-    [Migration("20261103103021_AuditAppendOnly")]
+    [Migration("20261103103610_AuditAppendOnly")]
     partial class AuditAppendOnly
     {
         /// <inheritdoc />
@@ -774,7 +774,7 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                     b.HasOne("BplDocs.Domain.Documents.Document", null)
                         .WithMany("AccessEntries")
                         .HasForeignKey("DocumentId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_access_entries_documents_document_id");
                 });
@@ -784,7 +784,7 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                     b.HasOne("BplDocs.Domain.Documents.Document", null)
                         .WithMany("Versions")
                         .HasForeignKey("DocumentId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_document_versions_documents_document_id");
                 });
@@ -794,7 +794,7 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                     b.HasOne("BplDocs.Domain.Documents.DocumentVersion", null)
                         .WithMany("Files")
                         .HasForeignKey("VersionId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_file_artifacts_document_versions_version_id");
                 });

@@ -3,7 +3,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BplDocs.Infrastructure.Persistence;
 
-/// Unique under concurrency; gaps are allowed (a rolled-back registration consumes a number).
+/// Unique under concurrency. Gaps can occur when a later step fails after the counter commits
+/// (a number is never reused). Inside an outer transaction the per-year counter row serialises
+/// registrations until commit; acceptable at the expected 100-1,000 documents/month, revisit if contention appears.
 public static class ReferenceGenerator
 {
     public static async Task<string> NextAsync(BplDocsDbContext ctx, int year, CancellationToken ct)

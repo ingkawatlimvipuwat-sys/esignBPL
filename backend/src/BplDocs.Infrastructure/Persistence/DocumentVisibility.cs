@@ -1,6 +1,7 @@
 using BplDocs.Domain.Access;
 using BplDocs.Domain.Documents;
 using BplDocs.Domain.Organization;
+using Microsoft.EntityFrameworkCore;
 
 namespace BplDocs.Infrastructure.Persistence;
 
@@ -38,8 +39,16 @@ public static class DocumentVisibility
                  (a.PrincipalKind == PrincipalKind.Role && roleIds.Contains(a.PrincipalId)))));
     }
 
-    public static DocumentAccessFacts ToFacts(this Document d) => new(
-        d.DepartmentId, d.CreatorId,
-        d.AccessEntries.Where(a => a.RevokedAt == null).Select(a => new AccessEntryFact(a.PrincipalKind, a.PrincipalId, a.Effect)).ToList(),
-        new HashSet<Guid>());
+    /// Loads the facts for one document straight from the database (never from a possibly partially
+    /// loaded entity, which would silently drop exclusions). Returns null when the document does not exist.
+    public static async Task<DocumentAccessFacts?> LoadFactsAsync(this BplDocsDbContext ctx, Guid documentId, CancellationToken ct)
+    {
+        var head = await ctx.Documents.AsNoTracking().Where(d => d.Id == documentId)
+            .Select(d => new { d.DepartmentId, d.CreatorId }).SingleOrDefaultAsync(ct);
+        if (head is null) return null;
+        var entries = await ctx.AccessEntries.AsNoTracking()
+            .Where(a => a.DocumentId == documentId && a.RevokedAt == null)
+            .Select(a => new AccessEntryFact(a.PrincipalKind, a.PrincipalId, a.Effect)).ToListAsync(ct);
+        return new DocumentAccessFacts(head.DepartmentId, head.CreatorId, entries, new HashSet<Guid>()); // Stage 3: signatories
+    }
 }

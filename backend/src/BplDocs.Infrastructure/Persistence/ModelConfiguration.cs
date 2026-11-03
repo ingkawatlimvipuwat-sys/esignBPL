@@ -29,15 +29,15 @@ internal static class ModelConfiguration
             e.Property(x => x.Version).IsRowVersion();     // Npgsql maps uint IsRowVersion to xmin
             e.Property(x => x.Tags).HasColumnType("text[]");
             e.HasIndex(x => x.Title).HasMethod("gin").HasOperators("gin_trgm_ops");
-            e.HasMany(x => x.Versions).WithOne().HasForeignKey(v => v.DocumentId);
-            e.HasMany(x => x.AccessEntries).WithOne().HasForeignKey(a => a.DocumentId);
+            e.HasMany(x => x.Versions).WithOne().HasForeignKey(v => v.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.AccessEntries).WithOne().HasForeignKey(a => a.DocumentId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => x.DepartmentId);
         });
         b.Entity<DocumentVersion>(e =>
         {
             e.HasKey(x => x.Id);
             e.HasIndex(x => new { x.DocumentId, x.Number }).IsUnique();
-            e.HasMany(x => x.Files).WithOne().HasForeignKey(f => f.VersionId);
+            e.HasMany(x => x.Files).WithOne().HasForeignKey(f => f.VersionId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<FileArtifact>(e => { e.HasKey(x => x.Id); e.HasIndex(x => x.StorageKey).IsUnique(); });
         b.Entity<DocumentPageText>(e =>

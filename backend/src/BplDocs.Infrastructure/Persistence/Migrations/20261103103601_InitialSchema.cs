@@ -282,7 +282,7 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                         column: x => x.document_id,
                         principalTable: "documents",
                         principalColumn: "id",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateTable(
@@ -304,7 +304,7 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                         column: x => x.document_id,
                         principalTable: "documents",
                         principalColumn: "id",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateTable(
@@ -334,7 +334,7 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                         column: x => x.version_id,
                         principalTable: "document_versions",
                         principalColumn: "id",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateIndex(
