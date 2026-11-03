@@ -173,6 +173,8 @@ public class UploadServiceTests(PostgresDatabase db) : IClassFixture<PostgresDat
         var finals = await ListAsync("documents", ct);
         finals.Count.ShouldBe(1);   // never deleted by the service
 
+        var report = await new UploadReconciler(ctx, new LocalFileStore(_root), TimeProvider.System).RunAsync(TimeSpan.FromHours(1), ct);
+        report.OrphanFinalKeys.ShouldBe(finals);
     }
 
     [Fact]
