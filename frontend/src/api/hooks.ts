@@ -1,8 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, newIdempotencyKey } from './client'
 import type {
   AccessAdded, AccessView, ActionsResponse, ActivityItem, AddAccessRequest, ConfirmRequest, ConfirmedDocument, CreatedDocument, Decided, Department,
-  DocumentDetail, DocumentFilter, DocumentPage, DocumentTypeDto, EffectiveViewers, ExclusionRequestDto, Me, RegisterDocumentRequest,
+  DocumentDetail, DocumentFilter, DocumentPage, DocumentTypeDto, EffectiveViewers, ExclusionRequestDto, Me, MyRequestsPage, RegisterDocumentRequest,
 } from './types'
 
 export const keys = {
@@ -34,10 +34,14 @@ export const useEffectiveViewers = (id: string, enabled: boolean) =>
   useQuery({ queryKey: keys.effective(id), queryFn: () => api<EffectiveViewers>(`/documents/${id}/access/effective`), enabled })
 export const useExclusionRequests = (id: string, enabled: boolean) =>
   useQuery({ queryKey: keys.exclusionRequests(id), queryFn: () => api<ExclusionRequestDto[]>(`/documents/${id}/exclusion-requests`), enabled })
-export const useMyActions = () => useQuery({ queryKey: keys.myActions, queryFn: () => api<ActionsResponse>('/my/actions') })
-/** /my/requests has no status filter; callers filter the loaded page client-side. */
-export const useMyRequests = (page = 1, pageSize = 100) =>
-  useQuery({ queryKey: [...keys.myRequests, page, pageSize], queryFn: () => api<DocumentPage>(`/my/requests${qs({ page, pageSize })}`) })
+export const useMyActions = (enabled = true) => useQuery({ queryKey: keys.myActions, queryFn: () => api<ActionsResponse>('/my/actions'), enabled })
+/** status: notFinished (Draft) | finished (Registered or Cancelled) | omitted for all. Counts per bucket come with every page. */
+export const useMyRequests = (status: 'notFinished' | 'finished' | undefined, page = 1, pageSize = 25) =>
+  useQuery({
+    queryKey: [...keys.myRequests, status ?? 'all', page, pageSize],
+    queryFn: () => api<MyRequestsPage>(`/my/requests${qs({ status, page, pageSize })}`),
+    placeholderData: keepPreviousData,
+  })
 
 /** Active departments and document types for registration forms. */
 export function useLookups() {

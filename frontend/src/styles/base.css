@@ -53,6 +53,7 @@ button { cursor: pointer; }
   .topbar { display: flex; align-items: center; gap: 12px; background: #fff; border-bottom: 1px solid var(--ui-divider); padding: 12px 16px; }
   .topbar img { width: 40px; height: 40px; object-fit: contain; }
   .topbar strong { flex-grow: 1; font-family: var(--font-heading); font-size: 18px; }
+  .topbar .avatar { width: var(--tap); height: var(--tap); border-radius: calc(var(--tap) / 2); background: var(--bpl-black-grey); text-decoration: none; }
   .topbar .lang-toggle { background: var(--bpl-snow); min-width: 120px; }
   .topbar .lang-toggle button { color: var(--ui-text-2); min-height: var(--tap); }
   .topbar .lang-toggle button[aria-pressed='true'] { background: var(--bpl-black-grey); color: #fff; }
@@ -101,3 +102,5 @@ button { cursor: pointer; }
 .account-card .dev-switcher span, .gate .dev-switcher span { color: var(--ui-text-2) !important; }
 .gate { max-width: 520px; margin: 12vh auto; padding: 0 16px; display: flex; flex-direction: column; gap: 16px; align-items: flex-start; }
 .gate .lang-toggle { min-width: 160px; }
+
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

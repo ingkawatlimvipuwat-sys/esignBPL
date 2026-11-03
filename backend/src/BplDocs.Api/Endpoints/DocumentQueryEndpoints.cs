@@ -24,7 +24,7 @@ public static class DocumentQueryEndpoints
     public static void MapDocumentQueryEndpoints(this RouteGroupBuilder g)
     {
         g.MapGet("/documents", async (HttpContext c, [AsParameters] DocumentListQuery q, BplDocsDbContext db, CancellationToken ct) =>
-            await ListAsync(db, db.Documents.AsNoTracking().VisibleTo(c.Actor()), q, ct, applyFilters: true));
+            ToResult(await ListAsync(db, db.Documents.AsNoTracking().VisibleTo(c.Actor()), q, ct, applyFilters: true)));
 
         g.MapGet("/documents/{id:guid}", async (Guid id, HttpContext c, BplDocsDbContext db, CancellationToken ct) =>
         {
@@ -42,11 +42,26 @@ public static class DocumentQueryEndpoints
             return Results.Ok(await ActivityAsync(db, id, DocumentAccessPolicy.CanManageAccess(actor, facts), actor.UserId, ct));
         });
 
-        g.MapGet("/my/requests", async (HttpContext c, [AsParameters] PagingQuery p, BplDocsDbContext db, CancellationToken ct) =>
+        g.MapGet("/my/requests", async (HttpContext c, string? status, [AsParameters] PagingQuery p, BplDocsDbContext db, CancellationToken ct) =>
         {
             var actor = c.Actor();
             var mine = db.Documents.AsNoTracking().VisibleTo(actor).Where(d => d.CreatorId == actor.UserId);
-            return await ListAsync(db, mine, new DocumentListQuery(null, null, null, null, null, null, null, null, null, null, null, p.Page, p.PageSize, "createdAt_desc"), ct, applyFilters: false);
+            IQueryable<Document> filtered;
+            switch (status)
+            {
+                case null or "" or "all": filtered = mine; break;
+                case "notFinished": filtered = mine.Where(d => d.Status == DocumentStatus.Draft); break;
+                case "finished": filtered = mine.Where(d => d.Status == DocumentStatus.Registered || d.Status == DocumentStatus.Cancelled); break;
+                default:
+                    if (!Enum.TryParse<DocumentStatus>(status, ignoreCase: false, out var st) || !Enum.IsDefined(st))
+                        return Problems.BadRequest("invalid_status", "Unknown status filter.");
+                    filtered = mine.Where(d => d.Status == st); break;
+            }
+            var (page, error) = await ListAsync(db, filtered, new DocumentListQuery(null, null, null, null, null, null, null, null, null, null, null, p.Page, p.PageSize, "createdAt_desc"), ct, applyFilters: false);
+            if (error is not null) return error;
+            var notFinished = await mine.CountAsync(d => d.Status == DocumentStatus.Draft, ct);
+            var all = await mine.CountAsync(ct);
+            return Results.Ok(new MyRequestsPage(page!.Items, page.Total, page.Page, page.PageSize, new RequestCounts(notFinished, all - notFinished, all)));
         });
 
         g.MapGet("/my/actions", async (HttpContext c, BplDocsDbContext db, CancellationToken ct) =>
@@ -54,17 +69,22 @@ public static class DocumentQueryEndpoints
     }
 
     public sealed record PagingQuery(int Page = 1, int PageSize = 25);
+    /// notFinished = Draft; finished = Registered or Cancelled. Counts ignore the status filter.
+    public sealed record RequestCounts(int NotFinished, int Finished, int All);
+    public sealed record MyRequestsPage(List<DocumentListItem> Items, int Total, int Page, int PageSize, RequestCounts Counts);
+
+    private static IResult ToResult((DocumentPage? Page, IResult? Error) r) => r.Error ?? Results.Ok(r.Page);
 
     // ---- list / search ----------------------------------------------------------------------------------------
 
     /// `visible` MUST already be restricted with VisibleTo(actor). Filters, count, page and excerpts all derive from it.
-    private static async Task<IResult> ListAsync(BplDocsDbContext db, IQueryable<Document> visible, DocumentListQuery q, CancellationToken ct, bool applyFilters)
+    private static async Task<(DocumentPage? Page, IResult? Error)> ListAsync(BplDocsDbContext db, IQueryable<Document> visible, DocumentListQuery q, CancellationToken ct, bool applyFilters)
     {
         var sort = string.IsNullOrEmpty(q.Sort) ? Sorts[0] : q.Sort;
-        if (!Sorts.Contains(sort)) return Problems.BadRequest("invalid_sort", "Unknown sort order.");
+        if (!Sorts.Contains(sort)) return (null, Problems.BadRequest("invalid_sort", "Unknown sort order."));
         var term = q.Q?.Trim();
-        if (term is { Length: > MaxQueryLength }) return Problems.BadRequest("query_too_long", "Search text is too long.");
-        if (q.Page is < 1 or > MaxPage) return Problems.BadRequest("invalid_page", $"Page must be between 1 and {MaxPage}.");
+        if (term is { Length: > MaxQueryLength }) return (null, Problems.BadRequest("query_too_long", "Search text is too long."));
+        if (q.Page is < 1 or > MaxPage) return (null, Problems.BadRequest("invalid_page", $"Page must be between 1 and {MaxPage}."));
         var page = q.Page;
         var pageSize = Math.Clamp(q.PageSize, 1, MaxPageSize);
 
@@ -125,7 +145,7 @@ public static class DocumentQueryEndpoints
                 r.Status, r.Classification, r.SignatureMethod, r.Provenance, r.DocumentDate, r.DueDate, r.CreatedAt,
                 r.OwnerId, owners.GetValueOrDefault(r.OwnerId, ""), r.Tags, excerpt));
         }
-        return Results.Ok(new DocumentPage(items, total, page, pageSize));
+        return (new DocumentPage(items, total, page, pageSize), null);
     }
 
     /// Escapes LIKE metacharacters; used with the backslash escape character.

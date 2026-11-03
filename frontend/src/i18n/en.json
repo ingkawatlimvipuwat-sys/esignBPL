@@ -94,7 +94,8 @@
     "back": "Back",
     "previous": "Previous",
     "next": "Next",
-    "pageOf": "Page {{page}} of {{pages}}"
+    "pageOf": "Page {{page}} of {{pages}}",
+    "paging": "Pages"
   },
   "notFound": {
     "title": "Page not found",

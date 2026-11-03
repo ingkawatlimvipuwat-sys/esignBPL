@@ -14,20 +14,47 @@ const item = (id: string, status: 'Draft' | 'Registered'): DocumentListItem => (
 })
 afterEach(() => vi.unstubAllGlobals())
 
+const counts = { notFinished: 1, finished: 30, all: 31 }
+function stub() {
+  const fetchMock = vi.fn(async (url: string) => {
+    const u = new URL(url, 'http://x')
+    const status = u.searchParams.get('status')
+    const page = Number(u.searchParams.get('page') ?? 1)
+    const body = status === 'notFinished' ? { items: [item('1', 'Draft')], total: 1, page: 1, pageSize: 25 }
+      : status === 'finished' ? { items: [item(page === 1 ? '2' : '3', 'Registered')], total: 30, page, pageSize: 25 }
+      : { items: [item('1', 'Draft')], total: 31, page, pageSize: 25 }
+    return new Response(JSON.stringify({ ...body, counts }), { headers: { 'content-type': 'application/json' } })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
 describe('MyRequestsPage', () => {
-  it('filters by status tabs with counts and supports arrow keys', async () => {
+  it('uses server-side status filter, counts from the API, and keyboard tab navigation', async () => {
     await i18n.changeLanguage('en')
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [item('1', 'Draft'), item('2', 'Registered'), item('3', 'Registered')], total: 3, page: 1, pageSize: 100 }), { headers: { 'content-type': 'application/json' } })))
+    const fetchMock = stub()
     render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><MyRequestsPage /></MemoryRouter></QueryClientProvider>)
     expect(await screen.findByRole('link', { name: 'Doc 1' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Doc 2' })).toBeNull()
+    expect(fetchMock.mock.calls[0][0]).toContain('status=notFinished')
+    expect(screen.getByRole('tab', { name: /Finished/ })).toHaveTextContent('30')
     const user = userEvent.setup()
     screen.getByRole('tab', { name: /Not finished/ }).focus()
     await user.keyboard('{ArrowRight}')
     expect(screen.getByRole('tab', { name: /Finished/, selected: true })).toHaveFocus()
-    expect(screen.getByRole('link', { name: 'Doc 2' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Doc 2' })).toBeInTheDocument()
     await user.keyboard('{End}')
     expect(screen.getByRole('tab', { name: /^All/, selected: true })).toBeInTheDocument()
-    expect(screen.getAllByRole('link', { name: /Doc \d/ })).toHaveLength(3)
+  })
+
+  it('pages with Previous and Next', async () => {
+    await i18n.changeLanguage('en')
+    const fetchMock = stub()
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><MyRequestsPage /></MemoryRouter></QueryClientProvider>)
+    await userEvent.click(await screen.findByRole('tab', { name: /^Finished/ }))
+    expect(await screen.findByRole('link', { name: 'Doc 2' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(await screen.findByRole('link', { name: 'Doc 3' })).toBeInTheDocument()
+    expect(fetchMock.mock.calls.at(-1)![0]).toContain('page=2')
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
   })
 })

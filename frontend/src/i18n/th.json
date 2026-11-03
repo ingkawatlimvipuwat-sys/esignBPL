@@ -94,7 +94,8 @@
     "back": "กลับ",
     "previous": "ก่อนหน้า",
     "next": "ถัดไป",
-    "pageOf": "หน้า {{page}} จาก {{pages}}"
+    "pageOf": "หน้า {{page}} จาก {{pages}}",
+    "paging": "การแบ่งหน้า"
   },
   "notFound": {
     "title": "ไม่พบหน้านี้",

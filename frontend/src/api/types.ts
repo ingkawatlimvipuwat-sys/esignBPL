@@ -36,6 +36,9 @@ export interface DocumentListItem {
   ownerId: string; ownerDisplayName: string; tags: string[]; excerpt: string | null
 }
 export interface DocumentPage { items: DocumentListItem[]; total: number; page: number; pageSize: number }
+/** notFinished = Draft; finished = Registered or Cancelled. Counts ignore the status filter. */
+export interface RequestCounts { notFinished: number; finished: number; all: number }
+export interface MyRequestsPage extends DocumentPage { counts: RequestCounts }
 
 export interface FileDto { id: string; originalFilename: string; sizeBytes: number; sha256: string | null; pageCount: number | null; hasExtractableText: boolean }
 export interface VersionDto { id: string; number: number; createdAt: string; createdByDisplayName: string; manifestSha256: string | null; files: FileDto[] }

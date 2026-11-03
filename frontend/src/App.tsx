@@ -14,7 +14,7 @@ function Shell() {
   const { t } = useTranslation()
   const switched = useUserSwitched()
   const me = useMe()
-  const actions = useMyActions()
+  const actions = useMyActions(me.isSuccess)
   if (me.isPending) return <p role="status" style={{ padding: 24 }}>{t('common.loading')}</p>
   if (me.isError) {
     const e = me.error

@@ -15,7 +15,7 @@ export function AppShell({ me, children, actionCount, onUserSwitched }: { me: Me
         <img src="/brand/bpl-mark.png" alt="BPL" />
         <strong>{t('app.name')}</strong>
         <LanguageToggle />
-        <Link to="/account" className="avatar" aria-label={`${t('nav.account')}: ${me.displayName}`} style={{ background: 'var(--bpl-black-grey)', textDecoration: 'none' }}>{initials(me.displayName)}</Link>
+        <Link to="/account" className="avatar" aria-label={`${t('nav.account')}: ${me.displayName}`} >{initials(me.displayName)}</Link>
       </header>
       <main className="content">{children}</main>
       <BottomTabs me={me} actionCount={actionCount} />

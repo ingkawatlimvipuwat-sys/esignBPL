@@ -356,6 +356,45 @@ public class DocumentApiTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task My_requests_filters_by_status_bucket_with_counts_and_pages()
+    {
+        var creator = await api.ClientAsAsync("creator");
+        var admin = await api.ClientAsAsync("fin-admin");
+        var (fin, _, memo) = await LookupsAsync(creator);
+        var a = await RegisterOkAsync(creator, fin, memo, TestPdfs.WithText("mr-a"), "Mine A " + Guid.NewGuid().ToString("N")[..6]);
+        var b = await RegisterOkAsync(creator, fin, memo, TestPdfs.WithText("mr-b"), "Mine B " + Guid.NewGuid().ToString("N")[..6]);
+        var detail = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/documents/{b.Id}", Ct);
+        (await admin.PostAsJsonAsync($"/api/v1/documents/{b.Id}/confirm", new { classification = "GeneralInternal", expectedVersion = detail.GetProperty("concurrencyToken").GetUInt32() }, Ct)).EnsureSuccessStatusCode();
+
+        var all = await creator.GetFromJsonAsync<JsonElement>("/api/v1/my/requests", Ct);
+        var counts = all.GetProperty("counts");
+        counts.GetProperty("all").GetInt32().ShouldBe(all.GetProperty("total").GetInt32());
+        counts.GetProperty("notFinished").GetInt32().ShouldBeGreaterThanOrEqualTo(1);
+        counts.GetProperty("finished").GetInt32().ShouldBeGreaterThanOrEqualTo(1);
+        (counts.GetProperty("notFinished").GetInt32() + counts.GetProperty("finished").GetInt32()).ShouldBe(counts.GetProperty("all").GetInt32());
+
+        var open = await creator.GetFromJsonAsync<JsonElement>("/api/v1/my/requests?status=notFinished", Ct);
+        open.GetProperty("items").EnumerateArray().ShouldAllBe(i => i.GetProperty("id").GetGuid() != b.Id);
+        open.GetProperty("items").EnumerateArray().ShouldContain(i => i.GetProperty("id").GetGuid() == a.Id);
+        open.GetProperty("total").GetInt32().ShouldBe(counts.GetProperty("notFinished").GetInt32());
+        open.GetProperty("counts").GetProperty("all").GetInt32().ShouldBe(counts.GetProperty("all").GetInt32());   // counts ignore the filter
+
+        var done = await creator.GetFromJsonAsync<JsonElement>("/api/v1/my/requests?status=finished", Ct);
+        done.GetProperty("items").EnumerateArray().ShouldContain(i => i.GetProperty("id").GetGuid() == b.Id);
+        done.GetProperty("total").GetInt32().ShouldBe(counts.GetProperty("finished").GetInt32());
+
+        (await creator.GetFromJsonAsync<JsonElement>("/api/v1/my/requests?status=Registered", Ct)).GetProperty("items").EnumerateArray()
+            .ShouldAllBe(i => i.GetProperty("status").GetString() == "Registered");
+        var paged = await creator.GetFromJsonAsync<JsonElement>("/api/v1/my/requests?pageSize=1&page=2", Ct);
+        paged.GetProperty("items").GetArrayLength().ShouldBe(1);
+        paged.GetProperty("page").GetInt32().ShouldBe(2);
+        (await creator.GetAsync("/api/v1/my/requests?status=bogus", Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        var other = await (await api.ClientAsAsync("employee")).GetFromJsonAsync<JsonElement>("/api/v1/my/requests", Ct);
+        other.GetProperty("counts").GetProperty("all").GetInt32().ShouldBe(0);
+    }
+
+    [Fact]
     public async Task My_requests_and_my_actions()
     {
         var creator = await api.ClientAsAsync("creator");
