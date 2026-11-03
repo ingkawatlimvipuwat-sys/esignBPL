@@ -75,6 +75,7 @@ if (app.Environment.IsDevelopment()) api.MapDevEndpoints();
 var secured = api.MapGroup("").DisableAntiforgery().RequireAuthorization().AddEndpointFilter<RequireActiveActorFilter>().AddEndpointFilter<CsrfFilter>();
 secured.MapMeEndpoints();
 secured.MapDocumentEndpoints();
+secured.MapFileEndpoints();
 // Later tasks: MapFileEndpoints(); MapAccessEndpoints(); MapExclusionRequestEndpoints(); MapAdminEndpoints(); MapSavedViewEndpoints();
 
 // Unknown API routes are a plain 404 for everyone (the fallback policy would otherwise answer 401 and blur
