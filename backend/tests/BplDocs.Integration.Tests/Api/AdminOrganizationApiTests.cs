@@ -116,23 +116,24 @@ public class AdminOrganizationApiTests(ApiFactory api) : IClassFixture<ApiFactor
 
         var creator = await api.ClientAsAsync("creator");
         var (fin, _, memo) = await LookupsAsync(creator);
-        var types = await creator.GetFromJsonAsync<List<IdKey>>("/api/v1/document-types", Ct);
+        var types = await creator.GetFromJsonAsync<List<IdKey>>("/api/v1/document-types?activeOnly=true", Ct);
         types!.ShouldContain(t => t.Key == "form-x");
         (await RegisterAsync(creator, fin, typeId, TestPdfs.WithText("a"), "dt-1")).StatusCode.ShouldBe(HttpStatusCode.Created);
 
         var put = await records.PutAsJsonAsync($"/api/v1/admin/document-types/{typeId}",
             new { nameEn = "Form X2", nameTh = "แบบฟอร์ม", electronicSigningEligible = true, storedSignatureAllowed = true, defaultClassification = "GeneralInternal", isActive = false }, Ct);
         put.StatusCode.ShouldBe(HttpStatusCode.OK, await Body(put));
-        (await creator.GetFromJsonAsync<List<IdKey>>("/api/v1/document-types", Ct))!.ShouldNotContain(t => t.Key == "form-x");
+        (await creator.GetFromJsonAsync<List<IdKey>>("/api/v1/document-types?activeOnly=true", Ct))!.ShouldNotContain(t => t.Key == "form-x");
         var rejected = await RegisterAsync(creator, fin, typeId, TestPdfs.WithText("b"), "dt-2");
         rejected.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         (await Body(rejected)).ShouldContain("typeId");
 
+        (await creator.GetFromJsonAsync<List<JsonElement>>("/api/v1/document-types", Ct))!.Single(t => t.GetProperty("key").GetString() == "form-x").GetProperty("isActive").GetBoolean().ShouldBeFalse();
         var ops = await DeptIdAsync(records, "OPS");
         (await AddAsync(records, await UserAsync("creator"), await RoleIdAsync(records, "employee"), ops)).StatusCode.ShouldBe(HttpStatusCode.Created);
         (await RegisterAsync(creator, ops, memo, TestPdfs.WithText("c0"), "dt-3a")).StatusCode.ShouldBe(HttpStatusCode.Created);
         (await records.PutAsJsonAsync($"/api/v1/admin/departments/{ops}", new { nameEn = "Operations", nameTh = "ปฏิบัติการ", isActive = false }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await creator.GetFromJsonAsync<List<IdCode>>("/api/v1/departments", Ct))!.ShouldNotContain(d => d.Code == "OPS");
+        (await creator.GetFromJsonAsync<List<IdCode>>("/api/v1/departments?activeOnly=true", Ct))!.ShouldNotContain(d => d.Code == "OPS");
         (await RegisterAsync(creator, ops, memo, TestPdfs.WithText("c"), "dt-3")).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         (await AddAsync(records, await UserAsync("creator"), await RoleIdAsync(records, "employee"), ops)).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
 

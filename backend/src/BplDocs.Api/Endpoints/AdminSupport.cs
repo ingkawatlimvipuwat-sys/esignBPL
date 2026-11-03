@@ -16,7 +16,7 @@ internal static class AdminSupport
         [Capability.ViewAllNoExclusions, Capability.ViewAllUnlessExcluded, Capability.RecordsAdministration, Capability.AssignRestrictedRoles, Capability.SystemAdministration];
 
     /// Holding these must never drop to zero active people (D-026).
-    public static readonly Capability[] ProtectedCapabilities = [Capability.ViewAllNoExclusions, Capability.AssignRestrictedRoles];
+    public static readonly Capability[] ProtectedCapabilities = [Capability.ViewAllNoExclusions, Capability.AssignRestrictedRoles, Capability.SystemAdministration];
 
     /// Roles with these capabilities cannot be disabled (D-026).
     public static readonly Capability[] UndisableableCapabilities = [Capability.ViewAllNoExclusions, Capability.AssignRestrictedRoles, Capability.RecordsAdministration];
@@ -59,6 +59,19 @@ internal static class AdminSupport
         if (exceptMembership is { } mid) q = q.Where(m => m.Id != mid);
         if (exceptUser is { } uid) q = q.Where(m => m.UserId != uid);
         return await q.Select(m => m.UserId).Distinct().CountAsync(ct);
+    }
+
+    /// Assigning, removing, renaming or (en|dis)abling such roles needs AssignRestrictedRoles (D-026).
+    public static bool RequiresRestrictedAssigner(Role r) =>
+        r.IsRestricted || r.Capabilities.Contains(Capability.ViewAllNoExclusions) || r.Capabilities.Contains(Capability.AssignRestrictedRoles);
+
+    /// Audits a refused restricted-role change in its own save (ids only), then answers 403 `restricted_role`.
+    public static async Task<IResult> DenyRestrictedAsync(BplDocsDbContext db, Actor actor, string correlationId, Guid? targetUserId, Guid roleId, string operation)
+    {
+        BplDocs.Infrastructure.Audit.AuditWriter.Record(db, actor.UserId, "admin.restricted_role_denied", null, correlationId,
+            new { operation, targetUserId, roleId });
+        await db.SaveChangesAsync(CancellationToken.None);
+        return Problems.Forbidden("restricted_role");
     }
 
     public static bool IsEmployeeRole(Role r) => r.Capabilities.Count == 0 && !r.IsRestricted;

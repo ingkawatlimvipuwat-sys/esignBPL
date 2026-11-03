@@ -69,4 +69,18 @@ public class AdminGuardApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         var m = (await records.GetFromJsonAsync<List<MemDto>>($"/api/v1/admin/memberships?userId={md}", Ct))!.Single();
         (await records.DeleteAsync($"/api/v1/admin/memberships/{m.Id}", Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
     }
+
+    [Fact]
+    public async Task Last_system_administrator_cannot_be_removed_or_deactivated()
+    {
+        var records = await api.ClientAsAsync("records");
+        var tech = await UserAsync("tech");
+        var off = await records.PutAsJsonAsync($"/api/v1/admin/users/{tech}/active", new { isActive = false }, Ct);
+        off.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await Body(off)).ShouldContain("last_holder");
+        var m = (await records.GetFromJsonAsync<List<MemDto>>($"/api/v1/admin/memberships?userId={tech}", Ct))!.Single();
+        var del = await records.DeleteAsync($"/api/v1/admin/memberships/{m.Id}", Ct);
+        del.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await Body(del)).ShouldContain("last_holder");
+    }
 }

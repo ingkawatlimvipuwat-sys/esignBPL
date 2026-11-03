@@ -103,6 +103,12 @@ public static class AdminOrganizationEndpoints
         await AdminSupport.LockAsync(db, ct);
         var r = await db.Roles.SingleOrDefaultAsync(x => x.Id == id, ct);
         if (r is null) return AdminSupport.NotFound();
+        if (AdminSupport.RequiresRestrictedAssigner(r) && !actor.Has(Capability.AssignRestrictedRoles))
+        {
+            var denied = await AdminSupport.DenyRestrictedAsync(db, actor, c.CorrelationId(), null, r.Id, "update_role");
+            await tx.CommitAsync(ct);
+            return denied;
+        }
         // Disabling a role removes its capabilities from everyone: never for roles the organisation depends on (D-026).
         if (!req!.IsEnabled!.Value && r.IsEnabled && r.Capabilities.Any(AdminSupport.UndisableableCapabilities.Contains))
             return Problems.Conflict("protected_role", "This role carries capabilities the system depends on and cannot be disabled.");
@@ -151,7 +157,8 @@ public static class AdminOrganizationEndpoints
 
         var role = await db.Roles.AsNoTracking().SingleOrDefaultAsync(r => r.Id == req!.RoleId, ct);
         if (role is null) return Problems.Validation(("roleId", "unknown"));
-        if (role.IsRestricted && !actor.Has(Capability.AssignRestrictedRoles)) return Problems.Forbidden("restricted_role");
+        if (AdminSupport.RequiresRestrictedAssigner(role) && !actor.Has(Capability.AssignRestrictedRoles))
+            return await AdminSupport.DenyRestrictedAsync(db, actor, c.CorrelationId(), req!.UserId, role.Id, "assign");
         if (!CanManage(actor, role, req!.DepartmentId)) return Problems.Forbidden("forbidden");
         if (!role.IsEnabled) return Problems.Invalid("role_disabled", "This role is disabled.");
         if (!await db.Users.AnyAsync(u => u.Id == req.UserId, ct)) return Problems.Validation(("userId", "unknown"));
@@ -184,7 +191,12 @@ public static class AdminOrganizationEndpoints
         var role = m is null ? null : await db.Roles.AsNoTracking().SingleAsync(r => r.Id == m.RoleId, ct);
         // Not manageable by this actor looks like "not found" to department administrators (no probing of other departments).
         if (m is null || role is null || (!actor.Has(Capability.RecordsAdministration) && !CanManage(actor, role, m.DepartmentId))) return AdminSupport.NotFound();
-        if (role.IsRestricted && !actor.Has(Capability.AssignRestrictedRoles)) return Problems.Forbidden("restricted_role");
+        if (AdminSupport.RequiresRestrictedAssigner(role) && !actor.Has(Capability.AssignRestrictedRoles))
+        {
+            var denied = await AdminSupport.DenyRestrictedAsync(db, actor, c.CorrelationId(), m.UserId, role.Id, "remove");
+            await tx.CommitAsync(ct);   // keep the denial record; nothing else changed
+            return denied;
+        }
 
         if (m.UserId == actor.UserId && (role.IsRestricted || role.Capabilities.Count > 0))
             return Problems.Conflict("self_lockout", "You cannot remove your own administrative membership.");
