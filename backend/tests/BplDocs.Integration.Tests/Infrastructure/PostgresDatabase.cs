@@ -21,8 +21,11 @@ public sealed class PostgresDatabase : IAsyncLifetime
         await OnCreatedAsync();
     }
 
-    // Replaced in Task 6 to run EF migrations.
-    private Task OnCreatedAsync() => Task.CompletedTask;
+    private async Task OnCreatedAsync()
+    {
+        await using var ctx = BplDocs.Infrastructure.Persistence.BplDocsDbContext.Create(ConnectionString);
+        await Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.MigrateAsync(ctx.Database);
+    }
 
     public async ValueTask DisposeAsync()
     {
