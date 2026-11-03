@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api, newIdempotencyKey } from './client'
 import type {
   AccessAdded, AccessView, ActionsResponse, ActivityItem, AddAccessRequest, ConfirmRequest, ConfirmedDocument, CreatedDocument, Decided, Department,
-  DocumentDetail, DocumentFilter, DocumentPage, DocumentTypeDto, EffectiveViewers, ExclusionRequestDto, Me, MyRequestsPage, RegisterDocumentRequest, SavedViewDto,
+  DocumentDetail, DocumentFilter, CreatedVersion, DocumentPage, DocumentTypeDto, EffectiveViewers, ExclusionRequestDto, Me, MyRequestsPage, Principal, RegisterDocumentRequest, SavedViewDto,
 } from './types'
 
 export const keys = {
@@ -138,5 +138,30 @@ export function useDeleteSavedView() {
   return useMutation({
     mutationFn: (id: string) => api<void>(`/saved-views/${id}`, { method: 'DELETE' }),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: keys.savedViews }) },
+  })
+}
+
+/** Adds a version; the caller owns the Idempotency-Key (one per file choice, reused on retry). */
+export function useAddVersion(id: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ file, idempotencyKey }: { file: File; idempotencyKey: string }) => {
+      const form = new FormData()
+      form.set('file', file)
+      return api<CreatedVersion>(`/documents/${id}/versions`, { method: 'POST', body: form, headers: { 'Idempotency-Key': idempotencyKey } })
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.document(id) })
+      void qc.invalidateQueries({ queryKey: keys.activity(id) })
+    },
+  })
+}
+
+export function usePrincipals(q: string) {
+  return useQuery({
+    queryKey: ['principals', q],
+    queryFn: () => api<Principal[]>(`/principals?q=${encodeURIComponent(q)}`),
+    enabled: q.trim().length >= 2,
+    staleTime: 30_000,
   })
 }
