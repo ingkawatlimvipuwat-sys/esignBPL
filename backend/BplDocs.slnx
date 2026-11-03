@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BplDocs.Api/BplDocs.Api.csproj" />
+    <Project Path="src/BplDocs.Domain/BplDocs.Domain.csproj" />
+    <Project Path="src/BplDocs.Infrastructure/BplDocs.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BplDocs.Domain.Tests/BplDocs.Domain.Tests.csproj" />
+    <Project Path="tests/BplDocs.Integration.Tests/BplDocs.Integration.Tests.csproj" />
+  </Folder>
+</Solution>
