@@ -106,6 +106,8 @@ describe('RegisterPage', () => {
     expect(await screen.findByRole('button', { name: 'My drafts' })).toBeInTheDocument()
     expect(posted).toEqual([{ name: 'My drafts', query: { status: 'Draft' } }])
     await user.click(screen.getByRole('button', { name: 'Delete saved view My drafts' }))
+    expect(savedViews).toHaveLength(1)   // not deleted until confirmed
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'My drafts' })).toBeNull())
   })
 
@@ -113,5 +115,29 @@ describe('RegisterPage', () => {
     docs = () => ({ items: [], total: 0, page: 1, pageSize: 25 })
     renderPage()
     expect(await screen.findByText('No documents found')).toBeInTheDocument()
+  })
+
+  it('sorts by clicking column headers and exposes aria-sort', async () => {
+    renderPage()
+    await screen.findByRole('table')
+    expect(screen.getByRole('columnheader', { name: /Document date/ })).toHaveAttribute('aria-sort', 'descending')
+    expect(new URLSearchParams(calls.at(-1)).get('sort')).toBe('documentDate_desc')
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Sort by Reference' }))
+    await waitFor(() => expect(new URLSearchParams(calls.at(-1)).get('sort')).toBe('reference_asc'))
+    expect(screen.getByRole('columnheader', { name: /Reference/ })).toHaveAttribute('aria-sort', 'ascending')
+    await user.click(screen.getByRole('button', { name: 'Sort by Document date' }))
+    await waitFor(() => expect(new URLSearchParams(calls.at(-1)).get('sort')).toBe('documentDate_desc'))
+  })
+
+  it('collapses filters behind a toggle on phones', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }))
+    renderPage()
+    await screen.findByRole('link', { name: 'Travel policy' })
+    const toggle = screen.getByRole('button', { name: 'Filters · 0' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByLabelText('Department')).not.toBeVisible()
+    await userEvent.click(toggle)
+    expect(screen.getByLabelText('Department')).toBeVisible()
   })
 })

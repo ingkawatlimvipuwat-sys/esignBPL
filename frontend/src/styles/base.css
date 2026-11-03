@@ -155,3 +155,13 @@ fieldset.radios > legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
 @media (max-width: 767.98px) { .form-actions .btn { flex: 1 1 100%; } }
 .form svg { vertical-align: -3px; }
 @media (max-width: 767.98px) { .pager { justify-content: stretch; } .pager > span { order: -1; flex: 1 1 100%; } .pager .btn { flex: 1 1 0; } }
+.form .field.field :is(input, select, textarea)[aria-invalid='true'] { border-color: var(--st-reject-fg); border-width: 2px; }
+.error-summary { display: flex; flex-direction: column; gap: 6px; }
+.error-summary ul { margin: 0; padding-left: 20px; }
+.error-summary a { color: inherit; font-weight: 600; }
+mark { background: #FBE3E8; color: #59091E; }
+.sortbtn { border: 0; background: transparent; padding: 0; min-height: var(--tap); font: inherit; font-weight: 700; color: inherit; white-space: nowrap; }
+.sortbtn:hover { color: var(--bpl-blood-red); }
+.chipgroup.confirm { gap: 8px; flex-wrap: wrap; padding: 4px 0; }
+.filters-toggle { align-self: flex-start; }
+.filters[hidden] { display: none; }

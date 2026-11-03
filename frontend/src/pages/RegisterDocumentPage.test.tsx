@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -7,7 +7,8 @@ import i18n from '../i18n'
 import { RegisterDocumentPage } from './RegisterDocumentPage'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': status >= 400 ? 'application/problem+json' : 'application/json' } })
-const me = { id: 'u1', displayName: 'Pim S.', capabilities: [], adminDepartmentIds: [], memberDepartmentIds: ['d1'] }
+const baseMe = { id: 'u1', displayName: 'Pim S.', capabilities: [] as string[], adminDepartmentIds: [] as string[], memberDepartmentIds: ['d1'] }
+let me = baseMe
 const departments = [
   { id: 'd1', code: 'FIN', nameEn: 'Finance', nameTh: 'การเงิน', isActive: true },
   { id: 'd2', code: 'LEG', nameEn: 'Legal', nameTh: 'กฎหมาย', isActive: true },
@@ -19,6 +20,7 @@ let posts: { headers: Headers; body: FormData }[]
 
 beforeEach(async () => {
   await i18n.changeLanguage('en')
+  me = { ...baseMe }
   postResponses = []
   posts = []
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
@@ -62,7 +64,7 @@ describe('RegisterDocumentPage', () => {
   it('requires an explicit choice when the document date is unknown', async () => {
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: /submit/i }))
-    expect(await screen.findByText(/document date is required/i)).toBeInTheDocument()
+    expect((await screen.findAllByText(/document date is required/i)).length).toBeGreaterThan(0)
     await userEvent.click(screen.getByRole('checkbox', { name: /date is unknown/i }))
     expect(screen.queryByText(/document date is required/i)).toBeNull()
   })
@@ -89,7 +91,7 @@ describe('RegisterDocumentPage', () => {
     await user.click(screen.getByRole('radio', { name: /Already signed/ }))
     postResponses.push(json({ type: 'upload_rejected', reason: 'active_content' }, 422))
     await user.click(screen.getByRole('button', { name: /submit/i }))
-    expect(await screen.findByText(/scripts or active content/i)).toBeInTheDocument()
+    expect((await screen.findAllByText(/scripts or active content/i)).length).toBeGreaterThan(0)
     await user.click(screen.getByRole('button', { name: /submit/i }))
     expect(await screen.findByText('detail page')).toBeInTheDocument()
     expect(posts).toHaveLength(2)
@@ -107,13 +109,13 @@ describe('RegisterDocumentPage', () => {
     await fillValid(user)
     postResponses.push(json({ type: 'payload_too_large' }, 413))
     await user.click(screen.getByRole('button', { name: /submit/i }))
-    expect(await screen.findByText(/file is too large/i)).toBeInTheDocument()
+    expect((await screen.findAllByText(/file is too large \(maximum 25 MB\)/i)).length).toBeGreaterThan(0)
     postResponses.push(json({ type: 'validation_error', errors: { title: ['invalid'] } }, 422))
     await user.click(screen.getByRole('button', { name: /submit/i }))
-    expect(await screen.findByText(/title is empty, too long/i)).toBeInTheDocument()
+    expect((await screen.findAllByText(/title is empty, too long/i)).length).toBeGreaterThan(0)
     postResponses.push(json({ type: 'scanner_unavailable' }, 503))
     await user.click(screen.getByRole('button', { name: /submit/i }))
-    expect(await screen.findByText(/file scanning is not available/i)).toBeInTheDocument()
+    expect((await screen.findAllByText(/file scanning is not available/i)).length).toBeGreaterThan(0)
   })
 
   it('rejects a non-PDF file before sending', async () => {
@@ -121,7 +123,51 @@ describe('RegisterDocumentPage', () => {
     renderPage()
     await user.upload(screen.getByLabelText(/PDF file/), new File(['x'], 'notes.txt', { type: 'text/plain' }))
     await user.click(screen.getByRole('button', { name: /submit/i }))
-    expect(await screen.findByText(/not a PDF/i)).toBeInTheDocument()
+    expect((await screen.findAllByText(/not a PDF/i)).length).toBeGreaterThan(0)
     expect(posts).toHaveLength(0)
+  })
+
+  it('keeps the Idempotency-Key and links to the existing document on 409 idempotency_key_reused', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await fillValid(user)
+    postResponses.push(json({ type: 'upload_rejected', reason: 'malformed' }, 422))
+    await user.click(screen.getByRole('button', { name: /submit/i }))
+    await screen.findAllByText(/damaged or unreadable/i)
+    postResponses.push(json({ type: 'idempotency_key_reused', id: 'doc9', reference: 'DOC-2026-000009' }, 409))
+    await user.click(screen.getByRole('button', { name: /submit/i }))
+    expect(await screen.findByText(/already registered as DOC-2026-000009/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open it' })).toHaveAttribute('href', '/documents/doc9')
+    expect(posts[1].headers.get('Idempotency-Key')).toBe(posts[0].headers.get('Idempotency-Key'))
+    await user.click(screen.getByRole('button', { name: /submit/i }))
+    expect(posts[2].headers.get('Idempotency-Key')).toBe(posts[0].headers.get('Idempotency-Key'))
+  })
+
+  it('falls back to My requests when the 409 carries no document', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await fillValid(user)
+    postResponses.push(json({ type: 'idempotency_key_reused' }, 409))
+    await user.click(screen.getByRole('button', { name: /submit/i }))
+    expect(await screen.findByRole('link', { name: 'Go to My requests' })).toHaveAttribute('href', '/requests')
+  })
+
+  it('offers all departments to records administrators', async () => {
+    me = { ...baseMe, capabilities: ['RecordsAdministration'], memberDepartmentIds: [] }
+    renderPage()
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Legal' })).toBeInTheDocument())
+    expect(screen.getByRole('option', { name: 'Finance' })).toBeInTheDocument()
+    expect(screen.getByText(/records administrator you can register/i)).toBeInTheDocument()
+  })
+
+  it('shows one error summary with links, moves focus to it, and wires aria-describedby', async () => {
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: /submit/i }))
+    const summary = await screen.findByRole('alert')
+    await waitFor(() => expect(summary).toHaveFocus())
+    expect(within(summary).getByRole('link', { name: /Enter a title/ })).toBeInTheDocument()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.getByRole('checkbox', { name: /date is unknown/i })).toHaveAttribute('aria-describedby', 'rd-date-err')
+    expect(screen.getByRole('group', { name: /Classification label/ }).getAttribute('aria-describedby')).toContain('rd-class-err')
   })
 })

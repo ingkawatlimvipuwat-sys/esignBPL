@@ -111,7 +111,10 @@ public class DocumentApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         (await second.Content.ReadFromJsonAsync<Created>(Ct))!.Id.ShouldBe(a!.Id);
         var other = await RegisterAsync(creator, fin, memo, TestPdfs.WithText("different"), "doc-api-3");
         other.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await other.Content.ReadAsStringAsync(Ct)).ShouldContain("idempotency_key_reused");
+        var body = await other.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        body.GetProperty("type").GetString().ShouldBe("idempotency_key_reused");
+        body.GetProperty("id").GetGuid().ShouldBe(a.Id);
+        body.GetProperty("reference").GetString().ShouldBe(a.Reference);
     }
 
     [Fact]

@@ -78,7 +78,7 @@ public static class DocumentCommandEndpoints
             var body = new CreatedDocument(result.DocumentId, reference);
             return result.Outcome == UploadOutcome.Created ? Results.Created($"/api/v1/documents/{body.Id}", body) : Results.Ok(body);
         }
-        return MapFailure(result);
+        return await MapFailureAsync(result, actor, db, ct);
     }
 
     // ---- add version -------------------------------------------------------------------------------------------
@@ -104,7 +104,7 @@ public static class DocumentCommandEndpoints
             var body = new CreatedVersion(result.VersionId!.Value, number);
             return result.Outcome == UploadOutcome.Created ? Results.Created($"/api/v1/documents/{id}", body) : Results.Ok(body);
         }
-        return MapFailure(result);
+        return await MapFailureAsync(result, actor, db, ct);
     }
 
     // ---- confirm -----------------------------------------------------------------------------------------------
@@ -182,6 +182,18 @@ public static class DocumentCommandEndpoints
     private static long MaxBytes(IConfiguration cfg) => cfg.GetValue("Uploads:MaxBytes", 25L * 1024 * 1024);
 
     private static IResult TooLarge() => Results.Problem(statusCode: 413, type: "payload_too_large", title: "The upload is too large.");
+
+    /// A reused key with different content answers 409; when the caller can still see the document that key created, its id and
+    /// reference are included so the client can open it instead of registering a duplicate.
+    private static async Task<IResult> MapFailureAsync(UploadResult r, Actor actor, BplDocsDbContext db, CancellationToken ct)
+    {
+        if (r.Outcome != UploadOutcome.KeyConflict) return MapFailure(r);
+        if (await db.LoadFactsAsync(r.DocumentId, ct) is not { } facts || !DocumentAccessPolicy.CanView(actor, facts))
+            return MapFailure(r);
+        var reference = await db.Documents.AsNoTracking().Where(d => d.Id == r.DocumentId).Select(d => d.Reference).SingleAsync(ct);
+        return Results.Problem(statusCode: 409, type: "idempotency_key_reused", title: "This Idempotency-Key was already used with different content.",
+            extensions: new Dictionary<string, object?> { ["id"] = r.DocumentId, ["reference"] = reference });
+    }
 
     private static IResult MapFailure(UploadResult r) => (r.Outcome, r.Reason) switch
     {

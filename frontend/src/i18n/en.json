@@ -92,7 +92,11 @@
     "showing": "Showing {{from}}–{{to}} of {{total}} documents you can access",
     "emptyTitle": "No documents found",
     "emptyBody": "Documents you can access appear here once they are registered.",
-    "emptyFiltered": "Try a different search or clear the filters."
+    "emptyFiltered": "Try a different search or clear the filters.",
+    "filtersToggle": "Filters · {{count}}",
+    "confirmDelete": "Delete saved view “{{name}}”?",
+    "confirmYes": "Delete",
+    "sortBy": "Sort by {{column}}"
   },
   "status": {
     "Draft": "Draft",
@@ -193,7 +197,8 @@
       "classificationNote": "A label for filing and search. It does not change who can access the document; access is set in step 4.",
       "description": "Description",
       "tags": "Tags",
-      "tagsHint": "Separate tags with commas"
+      "tagsHint": "Separate tags with commas",
+      "departmentAll": "As a records administrator you can register documents in any department."
     },
     "method": {
       "legend": "3 · Signing method",
@@ -218,7 +223,7 @@
       "file": {
         "required": "Choose a PDF file.",
         "not_pdf": "The file is not a PDF.",
-        "too_large": "The file is too large (maximum 25 MB).",
+        "too_large": "The file is too large (maximum {{size}} MB).",
         "active_content": "The PDF contains scripts or active content and cannot be accepted.",
         "malware": "The file failed the malware scan and was rejected.",
         "encrypted": "The PDF is password-protected. Upload an unprotected copy.",
@@ -250,7 +255,12 @@
       },
       "dueDate": {
         "invalid": "The due date is not valid."
-      }
+      },
+      "summary": "Please fix the following before submitting",
+      "alreadyRegistered": "This upload was already registered as {{reference}}.",
+      "alreadyRegisteredNoId": "This upload was already registered. Check My requests.",
+      "openIt": "Open it",
+      "myRequests": "Go to My requests"
     }
   }
 }

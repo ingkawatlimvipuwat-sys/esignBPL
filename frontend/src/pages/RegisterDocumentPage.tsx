@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { FileText, Info } from 'lucide-react'
@@ -6,7 +6,9 @@ import { ApiError, newIdempotencyKey } from '../api/client'
 import { useLookups, useMe, useRegisterDocument } from '../api/hooks'
 import type { Classification, RegisterDocumentRequest, SignatureMethod } from '../api/types'
 
-export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+/** Mirrors the server limit (Uploads:MaxBytes, 25 MB by default); the server enforces it regardless. */
+export const MAX_UPLOAD_MB = Number(import.meta.env.VITE_MAX_UPLOAD_MB) || 25
+export const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 const CLASSIFICATIONS: Classification[] = ['GeneralInternal', 'DepartmentRestricted', 'Confidential', 'HighlyRestricted']
 const REASONS = ['not_pdf', 'active_content', 'malware', 'too_large', 'encrypted', 'malformed']
 type Method = Extract<SignatureMethod, 'None' | 'AlreadySigned'>
@@ -44,7 +46,7 @@ function Field({ id, label, error, hint, optional, children }: { id: string; lab
       <label htmlFor={id}>{label}{optional && <span className="muted"> ({t('form.optional')})</span>}</label>
       {children}
       {hint && <span id={`${id}-hint`} className="muted">{hint}</span>}
-      {error && <span id={`${id}-err`} role="alert" className="field-error">{error}</span>}
+      {error && <span id={`${id}-err`} className="field-error">{error}</span>}
     </div>
   )
 }
@@ -59,23 +61,29 @@ export function RegisterDocumentPage() {
   const [f, setF] = useState<FormState>(EMPTY)
   const [submitted, setSubmitted] = useState(false)
   const [server, setServer] = useState<Errors>({})
-  const keyRef = useRef<string>(newIdempotencyKey())   // one key per form session; reused on retry
+  const keyRef = useRef<string>(newIdempotencyKey())   // one key per form session; reused on retry, never rotated
+  const [existing, setExisting] = useState<{ id?: string; reference?: string } | null>(null)
+  const summaryRef = useRef<HTMLDivElement>(null)
+  const [summaryTick, setSummaryTick] = useState(0)
 
   const allowedDepts = useMemo(() => {
+    const all = lookups.data?.departments ?? []
+    if (me.data?.capabilities?.includes('RecordsAdministration')) return all
     const ids = new Set([...(me.data?.memberDepartmentIds ?? []), ...(me.data?.adminDepartmentIds ?? [])])
-    return (lookups.data?.departments ?? []).filter((d) => ids.has(d.id))
+    return all.filter((d) => ids.has(d.id))
   }, [me.data, lookups.data])
+  const recordsAdmin = !!me.data?.capabilities?.includes('RecordsAdministration')
   const departmentId = f.departmentId || (allowedDepts.length === 1 ? allowedDepts[0].id : '')
   const dept = allowedDepts.find((d) => d.id === departmentId)
 
-  const update = (patch: Partial<FormState>) => { setF((s) => ({ ...s, ...patch })); setServer({}) }
+  const update = (patch: Partial<FormState>) => { setF((s) => ({ ...s, ...patch })); setServer({}); setExisting(null) }
   const client = submitted ? validate({ ...f, departmentId }) : {}
   const codes: Errors = { ...client, ...server }
   /** Translate an error code; unknown codes fall back to a generic message. */
   const msg = (field: keyof Errors, code?: string) => {
     if (!code) return undefined
-    const key = `form.errors.${field}.${code}`
-    return i18n.exists(key) ? t(key) : t('form.errors.invalid')
+    const key = field === 'form' ? `form.errors.${code}` : `form.errors.${field}.${code}`
+    return i18n.exists(key) ? t(key, { size: MAX_UPLOAD_MB }) : t('form.errors.invalid')
   }
   const err = (field: keyof Errors) => msg(field, codes[field])
   const aria = (field: keyof Errors, id: string, hint?: boolean) => ({
@@ -87,10 +95,7 @@ export function RegisterDocumentPage() {
     e.preventDefault()
     setSubmitted(true)
     const v = validate({ ...f, departmentId })
-    if (Object.keys(v).length) {
-      requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
-      return
-    }
+    if (Object.keys(v).length) { setSummaryTick((n) => n + 1); return }
     const imported = f.method === 'AlreadySigned'
     const metadata: RegisterDocumentRequest = {
       title: f.title.trim(), description: f.description.trim() || undefined, departmentId, typeId: f.typeId,
@@ -114,14 +119,27 @@ export function RegisterDocumentPage() {
               next[key in EMPTY || key === 'form' ? key : 'form'] = list[0]
             }
           } else if (error.status === 403) next.form = 'forbidden'
-          else if (error.type === 'idempotency_key_reused') { keyRef.current = newIdempotencyKey(); next.form = 'idempotency_key_reused' }
+          else if (error.type === 'idempotency_key_reused') {
+            // The key already registered a document with different content: keep the key and point at that document.
+            const b = error.body as { id?: string; reference?: string } | null
+            setExisting({ id: b?.id, reference: b?.reference })
+          }
           else next.form = 'generic'
         } else next.form = 'generic'
         setServer(next)
+        setSummaryTick((n) => n + 1)
       },
     })
   }
 
+  useEffect(() => { if (summaryTick) summaryRef.current?.focus() }, [summaryTick])
+  const fieldIds: Record<string, string> = {
+    file: 'rd-file', title: 'rd-title', departmentId: 'rd-dept', typeId: 'rd-type', documentDate: 'rd-date', dueDate: 'rd-due',
+    classification: 'rd-class-GeneralInternal', description: 'rd-desc', tags: 'rd-tags',
+  }
+  const summary = (Object.keys(codes) as (keyof Errors)[]).filter((k) => codes[k]).map((k) => ({ field: k, text: msg(k, codes[k]) ?? '' }))
+  const showSummary = summary.length > 0 || existing !== null
+  const focusField = (id: string) => (e: React.MouseEvent) => { e.preventDefault(); document.getElementById(id)?.focus() }
   const fileId = 'rd-file'
   return (
     <>
@@ -131,11 +149,30 @@ export function RegisterDocumentPage() {
         <p>{t('form.subtitle')}</p>
       </header>
       <form className="form" onSubmit={onSubmit} noValidate aria-busy={register.isPending}>
-        {codes.form && <div className="banner banner-error" role="alert">{codes.form === 'scanner_unavailable' ? t('form.errors.scanner_unavailable') : msg('form', codes.form)}</div>}
+        <div ref={summaryRef} tabIndex={-1} role="alert" className={showSummary ? 'banner banner-error error-summary' : 'vh'} aria-live="assertive">
+          {showSummary && (
+            <>
+              <strong>{t('form.errors.summary')}</strong>
+              <ul>
+                {existing && (
+                  <li>
+                    {existing.reference ? t('form.errors.alreadyRegistered', { reference: existing.reference }) : t('form.errors.alreadyRegisteredNoId')}{' '}
+                    <Link to={existing.id ? `/documents/${existing.id}` : '/requests'}>{t(existing.id ? 'form.errors.openIt' : 'form.errors.myRequests')}</Link>
+                  </li>
+                )}
+                {summary.map((i) => (
+                  <li key={i.field}>
+                    {i.field === 'form' ? i.text : <a href={`#${fieldIds[i.field]}`} onClick={focusField(fieldIds[i.field])}>{i.text}</a>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
 
         <fieldset className="card">
           <legend>{t('form.file.legend')}</legend>
-          <Field id={fileId} label={t('form.file.label')} error={err('file')} hint={t('form.file.hint', { size: MAX_UPLOAD_BYTES / 1024 / 1024 })}>
+          <Field id={fileId} label={t('form.file.label')} error={err('file')} hint={t('form.file.hint', { size: MAX_UPLOAD_MB })}>
             <input id={fileId} type="file" accept="application/pdf,.pdf" {...aria('file', fileId, true)}
               onChange={(e) => update({ file: e.target.files?.[0] ?? null })} />
           </Field>
@@ -149,8 +186,8 @@ export function RegisterDocumentPage() {
             <input id="rd-title" value={f.title} maxLength={300} {...aria('title', 'rd-title')} onChange={(e) => update({ title: e.target.value })} />
           </Field>
           <Field id="rd-dept" label={t('form.details.department')} error={err('departmentId')}
-            hint={me.data && allowedDepts.length === 0 && !lookups.isPending ? t('form.details.noDepartment') : undefined}>
-            <select id="rd-dept" value={departmentId} {...aria('departmentId', 'rd-dept', allowedDepts.length === 0)} onChange={(e) => update({ departmentId: e.target.value })}>
+            hint={recordsAdmin ? t('form.details.departmentAll') : me.data && allowedDepts.length === 0 && !lookups.isPending ? t('form.details.noDepartment') : undefined}>
+            <select id="rd-dept" value={departmentId} {...aria('departmentId', 'rd-dept', recordsAdmin || allowedDepts.length === 0)} onChange={(e) => update({ departmentId: e.target.value })}>
               <option value="">{t('form.choose')}</option>
               {allowedDepts.map((d) => <option key={d.id} value={d.id}>{th ? d.nameTh : d.nameEn}</option>)}
             </select>
@@ -166,23 +203,23 @@ export function RegisterDocumentPage() {
               onChange={(e) => update({ documentDate: e.target.value })} />
           </Field>
           <label className="check">
-            <input type="checkbox" checked={f.dateUnknown} onChange={(e) => update({ dateUnknown: e.target.checked, documentDate: e.target.checked ? '' : f.documentDate })} />
+            <input type="checkbox" checked={f.dateUnknown} aria-describedby={codes.documentDate ? 'rd-date-err' : undefined} onChange={(e) => update({ dateUnknown: e.target.checked, documentDate: e.target.checked ? '' : f.documentDate })} />
             <span>{t('form.details.dateUnknown')}</span>
           </label>
           <Field id="rd-due" label={t('form.details.dueDate')} optional error={err('dueDate')}>
             <input id="rd-due" type="date" value={f.dueDate} {...aria('dueDate', 'rd-due')} onChange={(e) => update({ dueDate: e.target.value })} />
           </Field>
-          <fieldset className="radios" aria-describedby="rd-class-note">
+          <fieldset className="radios" aria-describedby={['rd-class-note', err('classification') ? 'rd-class-err' : ''].filter(Boolean).join(' ')}>
             <legend>{t('form.details.classification')}</legend>
             {CLASSIFICATIONS.map((c) => (
               <label key={c} className="check">
-                <input type="radio" name="classification" value={c} checked={f.classification === c} aria-invalid={codes.classification ? true : undefined}
+                <input id={`rd-class-${c}`} type="radio" name="classification" value={c} checked={f.classification === c} aria-invalid={codes.classification ? true : undefined}
                   onChange={() => update({ classification: c })} />
                 <span>{t(`classification.${c}`)}</span>
               </label>
             ))}
             <p id="rd-class-note" className="muted">{t('form.details.classificationNote')}</p>
-            {err('classification') && <span role="alert" className="field-error">{err('classification')}</span>}
+            {err('classification') && <span id="rd-class-err" className="field-error">{err('classification')}</span>}
           </fieldset>
           <Field id="rd-desc" label={t('form.details.description')} optional error={err('description')}>
             <textarea id="rd-desc" rows={3} maxLength={4000} value={f.description} {...aria('description', 'rd-desc')} onChange={(e) => update({ description: e.target.value })} />
