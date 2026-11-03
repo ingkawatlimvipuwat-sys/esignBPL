@@ -18,9 +18,12 @@ public static class AuditWriter
         });
         if (outboxType is not null)
         {
-            var message = new OutboxMessage { Type = outboxType };
-            message.PayloadJson = JsonSerializer.Serialize(new { eventId = message.Id, documentId, versionId });
-            ctx.OutboxMessages.Add(message);
+            var id = Guid.NewGuid();
+            ctx.OutboxMessages.Add(new OutboxMessage
+            {
+                Id = id, Type = outboxType,
+                PayloadJson = JsonSerializer.Serialize(new { eventId = id, documentId, versionId }),
+            });
         }
     }
 }

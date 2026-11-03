@@ -6,7 +6,7 @@ public sealed class OutboxMessage
     public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;
     public string Type { get; init; } = "";        // DocumentRegistered, ...
     public int SchemaVersion { get; init; } = 1;
-    public string PayloadJson { get; set; } = "{}"; // ids only, no titles (handoff §9)
+    public string PayloadJson { get; init; } = "{}"; // ids only, no titles (handoff §9)
     public DateTimeOffset? ProcessedAt { get; set; }
     public int Attempts { get; set; }
 }
