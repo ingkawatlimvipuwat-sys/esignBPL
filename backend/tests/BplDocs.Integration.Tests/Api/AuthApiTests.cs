@@ -160,6 +160,28 @@ public class AuthApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         (await client.SendAsync(good, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
     }
 
+    [Fact] public async Task Endpoint_without_authorization_metadata_requires_authentication()
+    {
+        using var f = api.WithWebHostBuilder(b => b.ConfigureServices(s => s.AddTransient<IStartupFilter, TestEndpointStartup>()));
+        (await f.CreateClient().GetAsync("/api/v1/test/bare", Ct)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await f.CreateClient().GetAsync("/healthz", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact] public async Task Multipart_post_needs_csrf_token()
+    {
+        using var f = api.WithWebHostBuilder(b => b.ConfigureServices(s => s.AddTransient<IStartupFilter, TestEndpointStartup>()));
+        var client = f.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+        var users = await client.GetFromJsonAsync<List<ApiFactory.DevUser>>("/api/v1/dev/users", Ct);
+        (await client.PostAsJsonAsync("/api/v1/dev/login", new { userId = users!.Single(u => u.Key == "md").Id }, Ct)).EnsureSuccessStatusCode();
+        var token = (await client.GetFromJsonAsync<ApiFactory.Antiforgery>("/api/v1/antiforgery", Ct))!.Token;
+        static MultipartFormDataContent Body() => new() { { new ByteArrayContent([1, 2, 3]), "file", "a.pdf" } };
+
+        (await client.PostAsync("/api/v1/test/upload", Body(), Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var ok = new HttpRequestMessage(HttpMethod.Post, "/api/v1/test/upload") { Content = Body() };
+        ok.Headers.Add("X-XSRF-TOKEN", token);
+        (await client.SendAsync(ok, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
     [Fact] public void Production_without_oidc_config_fails_to_start()
     {
         using var f = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
@@ -194,6 +216,10 @@ public class AuthApiTests(ApiFactory api) : IClassFixture<ApiFactory>
             app.UseEndpoints(e =>
             {
                 var g = e.MapGroup("/api/v1/test").RequireAuthorization().AddEndpointFilter<RequireActiveActorFilter>().AddEndpointFilter<CsrfFilter>();
+                g.DisableAntiforgery();
+                g.MapPost("/upload", (IFormFile file) => Results.Ok(new { file.Length }));
+                // Deliberately NOT on a secured group: only the fallback policy protects it.
+                e.MapGet("/api/v1/test/bare", () => Results.Ok());
                 g.MapGet("/csrf", () => Results.Ok());
                 g.MapPost("/csrf", () => Results.NoContent());
             });

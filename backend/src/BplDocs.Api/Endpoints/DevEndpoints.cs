@@ -12,7 +12,7 @@ public static class DevEndpoints
 
     public static void MapDevEndpoints(this RouteGroupBuilder g)
     {
-        var dev = g.MapGroup("/dev");
+        var dev = g.MapGroup("/dev").AllowAnonymous();
 
         dev.MapGet("/users", async (BplDocsDbContext db, CancellationToken ct) =>
         {

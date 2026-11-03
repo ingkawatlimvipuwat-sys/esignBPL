@@ -39,16 +39,25 @@ app.Use(async (ctx, next) =>
 });
 app.UseAuthentication();
 app.UseAuthorization();
-app.MapOpenApi("/api/v1/openapi.json");
-app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
+// API documents are published in Development only (D-018).
+if (app.Environment.IsDevelopment()) app.MapOpenApi("/api/v1/openapi.json").AllowAnonymous();
+app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 
 var api = app.MapGroup("/api/v1");
-api.MapGet("/antiforgery", (HttpContext c, IAntiforgery af) => Results.Ok(new { token = af.GetAndStoreTokens(c).RequestToken }));
+api.MapGet("/antiforgery", (HttpContext c, IAntiforgery af) => Results.Ok(new { token = af.GetAndStoreTokens(c).RequestToken })).AllowAnonymous();
 if (app.Environment.IsDevelopment()) api.MapDevEndpoints();
 
-var secured = api.MapGroup("").RequireAuthorization().AddEndpointFilter<RequireActiveActorFilter>().AddEndpointFilter<CsrfFilter>();
+// ALL business endpoints must be mapped on `secured`: it carries authorization, the active-actor check and CSRF.
+// Anything mapped elsewhere is covered only by the fallback policy (authenticated user), not by CSRF or the actor check.
+// DisableAntiforgery: the built-in form antiforgery middleware is not used; CsrfFilter is the single enforcement point,
+// including for multipart uploads.
+var secured = api.MapGroup("").DisableAntiforgery().RequireAuthorization().AddEndpointFilter<RequireActiveActorFilter>().AddEndpointFilter<CsrfFilter>();
 secured.MapMeEndpoints();
 // Later tasks: secured.MapDocumentEndpoints(); MapFileEndpoints(); MapAccessEndpoints(); MapExclusionRequestEndpoints(); MapAdminEndpoints(); MapSavedViewEndpoints();
+
+// Unknown API routes are a plain 404 for everyone (the fallback policy would otherwise answer 401 and blur
+// "route does not exist", e.g. dev endpoints outside Development).
+api.MapFallback("{**rest}", () => Results.Problem(statusCode: 404, type: "not_found", title: "Not found.")).AllowAnonymous();
 
 app.Run();
 
