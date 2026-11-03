@@ -1,0 +1,109 @@
+using BplDocs.Api.Auth;
+using BplDocs.Api.Errors;
+using BplDocs.Domain.Access;
+using BplDocs.Domain.Organization;
+using BplDocs.Infrastructure.Audit;
+using BplDocs.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace BplDocs.Api.Endpoints;
+
+/// Rules shared by direct access changes and applied exclusion requests, so both paths enforce exactly the same constraints.
+internal static class AccessRules
+{
+    public const int MaxReason = 500;
+
+    internal sealed record Resolved(string DisplayName, bool HoldsViewAllNoExclusions, bool GroupHasViewAllMember);
+    internal sealed record AddResult(IResult? Error, AccessEntry? Entry, List<string> Warnings);
+
+    /// Manager gate for access changes (D-007: managing does not require being able to view). Not a manager but able to view
+    /// answers 403; neither answers the same neutral 404 as an unknown document.
+    public static async Task<(DocumentAccessFacts? Facts, IResult? Error)> RequireManageAsync(BplDocsDbContext db, Actor actor, Guid documentId, CancellationToken ct)
+    {
+        var facts = await db.LoadFactsAsync(documentId, ct);
+        if (facts is null) return (null, Problems.DocumentNotFound());
+        if (DocumentAccessPolicy.CanManageAccess(actor, facts)) return (facts, null);
+        return (null, DocumentAccessPolicy.CanView(actor, facts) ? Problems.Forbidden("forbidden") : Problems.DocumentNotFound());
+    }
+
+    public static async Task<Resolved?> ResolveAsync(BplDocsDbContext db, PrincipalKind kind, Guid id, CancellationToken ct)
+    {
+        switch (kind)
+        {
+            case PrincipalKind.User:
+            {
+                var u = await db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.IsActive, ct);
+                if (u is null) return null;
+                var actor = await ActorLoader.LoadAsync(db, id, ct);
+                return new Resolved(u.DisplayName, actor?.Has(Capability.ViewAllNoExclusions) == true, false);
+            }
+            case PrincipalKind.Role:
+            {
+                var r = await db.Roles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
+                return r is null ? null : new Resolved(r.NameEn, r.Capabilities.Contains(Capability.ViewAllNoExclusions), false);
+            }
+            case PrincipalKind.Group:
+            {
+                var g = await db.Groups.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
+                if (g is null) return null;
+                var mdRoles = (await db.Roles.AsNoTracking().Where(r => r.IsEnabled).ToListAsync(ct))
+                    .Where(r => r.Capabilities.Contains(Capability.ViewAllNoExclusions)).Select(r => r.Id).ToList();
+                var hasMd = await db.GroupMembers.AsNoTracking().Where(gm => gm.GroupId == id).AnyAsync(gm =>
+                    db.Users.Any(u => u.Id == gm.UserId && u.IsActive) &&
+                    db.Memberships.Any(m => m.UserId == gm.UserId && m.DepartmentId == null && mdRoles.Contains(m.RoleId)), ct);
+                return new Resolved(g.Name, false, hasMd);
+            }
+            default: return null;
+        }
+    }
+
+    public static Task<bool> ActiveEntryExistsAsync(BplDocsDbContext db, Guid documentId, PrincipalKind kind, Guid principalId, AccessEffect effect, CancellationToken ct) =>
+        db.AccessEntries.AnyAsync(a => a.DocumentId == documentId && a.RevokedAt == null && a.PrincipalKind == kind && a.PrincipalId == principalId && a.Effect == effect, ct);
+
+    /// Validates and adds one entry plus its audit/outbox rows to the unit of work (caller saves). `field` names the principal
+    /// field in 422 errors. Order: reason, principal exists, MD protection, duplicate, grant-while-excluded.
+    public static async Task<AddResult> AddEntryAsync(BplDocsDbContext db, Actor actor, Guid documentId, PrincipalKind kind, Guid principalId,
+        AccessEffect effect, string? reason, string correlationId, string field, CancellationToken ct)
+    {
+        var trimmed = reason?.Trim();
+        if (effect == AccessEffect.Exclude && string.IsNullOrEmpty(trimmed)) return Fail(Problems.Validation(("reason", "required")));
+        if (trimmed is { Length: > MaxReason }) return Fail(Problems.Validation(("reason", "too_long")));
+        var principal = await ResolveAsync(db, kind, principalId, ct);
+        if (principal is null) return Fail(Problems.Validation((field, "unknown_principal")));
+
+        var warnings = new List<string>();
+        if (effect == AccessEffect.Exclude)
+        {
+            if (principal.HoldsViewAllNoExclusions) return Fail(Problems.Conflict("md_cannot_be_excluded", "A principal with unrestricted view cannot be excluded."));
+            if (principal.GroupHasViewAllMember) warnings.Add("md_members_unaffected");
+        }
+        if (await ActiveEntryExistsAsync(db, documentId, kind, principalId, effect, ct)) return Fail(Problems.Conflict("duplicate", "An identical active entry already exists."));
+        if (effect == AccessEffect.Grant && await ActiveEntryExistsAsync(db, documentId, kind, principalId, AccessEffect.Exclude, ct))
+            return Fail(Problems.Conflict("principal_excluded", "This principal is excluded; remove the exclusion first."));
+
+        var entry = new AccessEntry
+        {
+            Id = Guid.NewGuid(), DocumentId = documentId, PrincipalKind = kind, PrincipalId = principalId, Effect = effect,
+            Reason = string.IsNullOrEmpty(trimmed) ? null : trimmed, CreatedBy = actor.UserId,
+        };
+        db.AccessEntries.Add(entry);
+        var summary = new Dictionary<string, object?>
+        {
+            ["entryId"] = entry.Id, ["principalKind"] = kind.ToString(), ["principalId"] = principalId,
+            ["effect"] = effect.ToString(), ["reason"] = entry.Reason,
+        };
+        if (effect == AccessEffect.Grant && TargetsActor(actor, kind, principalId)) summary["selfGrant"] = true;   // D-007
+        AuditWriter.Record(db, actor.UserId, effect == AccessEffect.Grant ? "access.granted" : "access.excluded", documentId, correlationId, summary, "AccessChanged");
+        return new AddResult(null, entry, warnings);
+
+        static AddResult Fail(IResult e) => new(e, null, []);
+    }
+
+    private static bool TargetsActor(Actor actor, PrincipalKind kind, Guid id) => kind switch
+    {
+        PrincipalKind.User => id == actor.UserId,
+        PrincipalKind.Group => actor.GroupIds.Contains(id),
+        PrincipalKind.Role => actor.ExclusionRoleIds.Contains(id),
+        _ => false,
+    };
+}

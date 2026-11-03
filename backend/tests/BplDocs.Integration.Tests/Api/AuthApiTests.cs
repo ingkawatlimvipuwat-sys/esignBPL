@@ -128,7 +128,7 @@ public class AuthApiTests(ApiFactory api) : IClassFixture<ApiFactory>
             .ShouldBe(["memo", "report-monthly"]);
     }
 
-    [Fact(Skip = "until Task 17 (saved-views); see Csrf_filter_rejects_mutations_without_token for current coverage")]
+    [Fact]
     public async Task Mutations_without_csrf_header_are_rejected()
     {
         var c = await api.ClientAsAsync("fin-admin");

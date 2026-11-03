@@ -76,7 +76,11 @@ var secured = api.MapGroup("").DisableAntiforgery().RequireAuthorization().AddEn
 secured.MapMeEndpoints();
 secured.MapDocumentEndpoints();
 secured.MapFileEndpoints();
-// Later tasks: MapFileEndpoints(); MapAccessEndpoints(); MapExclusionRequestEndpoints(); MapAdminEndpoints(); MapSavedViewEndpoints();
+secured.MapAccessEndpoints();
+secured.MapExclusionRequestEndpoints();
+secured.MapSavedViewEndpoints();
+secured.MapPrincipalEndpoints();
+// Later tasks: MapAdminEndpoints();
 
 // Unknown API routes are a plain 404 for everyone (the fallback policy would otherwise answer 401 and blur
 // "route does not exist", e.g. dev endpoints outside Development).
