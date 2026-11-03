@@ -1,0 +1,39 @@
+{
+  "app": { "name": "BPL eSign", "tagline": "เอกสารและการลงนาม" },
+  "nav": {
+    "main": "เมนูหลัก", "myActions": "งานของฉัน", "myRequests": "คำขอของฉัน", "register": "ทะเบียนเอกสาร",
+    "registerShort": "ทะเบียน", "admin": "ตั้งค่าผู้ดูแล"
+  },
+  "lang": { "label": "ภาษา", "th": "ไทย", "en": "EN" },
+  "user": { "label": "ผู้ใช้ที่เข้าสู่ระบบ", "loading": "กำลังโหลด…" },
+  "dev": { "title": "สำหรับการพัฒนาเท่านั้น", "switchUser": "สลับผู้ใช้ทดสอบ", "hint": "ผู้ใช้สมมติ ไม่มีในระบบจริง" },
+  "actions": { "registerDocument": "ลงทะเบียนเอกสาร", "viewDocument": "ดูเอกสาร", "confirmRegistration": "ตรวจและยืนยัน", "reviewRequest": "ตรวจคำขอ" },
+  "myActions": {
+    "title": "งานของฉัน", "subtitle": "รายการที่รอคุณดำเนินการ", "tabsLabel": "ประเภทงาน",
+    "toConfirm": "รอยืนยัน", "exclusionRequests": "คำขอยกเว้นการเข้าถึง",
+    "emptyTitle": "ไม่มีงานที่รอคุณ", "emptyBody": "เมื่อมีเอกสารที่ต้องการการตัดสินใจจากคุณ จะแสดงที่นี่",
+    "truncated": "มีรายการมากกว่าที่แสดง โดยแสดงรายการเก่าที่สุดก่อน",
+    "confirmMeta": "ฉบับร่างลงทะเบียนเมื่อ {{when}} · รอการยืนยัน",
+    "exclusionMeta": "{{by}} ขอยกเว้น {{target}}",
+    "reason": "เหตุผล: {{reason}}"
+  },
+  "myRequests": {
+    "title": "คำขอของฉัน", "subtitle": "เอกสารที่คุณลงทะเบียน",
+    "emptyTitle": "คุณยังไม่ได้ลงทะเบียนเอกสาร", "emptyBody": "เอกสารที่คุณลงทะเบียนจะแสดงที่นี่พร้อมสถานะ",
+    "createdOn": "สร้างเมื่อ {{date}}"
+  },
+  "register": { "searchPlaceholder": "ค้นหาชื่อเรื่อง เลขที่อ้างอิง หรือข้อความในเอกสาร" },
+  "status": { "Draft": "ฉบับร่าง", "Registered": "ลงทะเบียนแล้ว", "Cancelled": "ยกเลิก" },
+  "classification": {
+    "GeneralInternal": "ใช้ภายในทั่วไป", "DepartmentRestricted": "จำกัดเฉพาะแผนก",
+    "Confidential": "ลับ", "HighlyRestricted": "จำกัดสูงสุด"
+  },
+  "provenance": { "Registered": "ลงทะเบียน", "Imported": "นำเข้า" },
+  "method": { "None": "ไม่มีการลงนาม", "Electronic": "อิเล็กทรอนิกส์", "Physical": "เอกสารกระดาษ", "AlreadySigned": "ลงนามแล้ว" },
+  "access": { "title": "ใครเข้าถึงเอกสารนี้ได้บ้าง" },
+  "common": {
+    "unknown": "ไม่ทราบ", "loading": "กำลังโหลด…", "retry": "ลองอีกครั้ง", "error": "เกิดข้อผิดพลาด กรุณาลองอีกครั้ง",
+    "back": "กลับ"
+  },
+  "notFound": { "title": "ไม่พบหน้านี้", "body": "ไม่มีหน้านี้ หรือคุณไม่มีสิทธิ์เข้าถึง", "home": "ไปที่งานของฉัน" }
+}

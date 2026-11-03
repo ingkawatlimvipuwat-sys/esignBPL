@@ -1,0 +1,14 @@
+:root {
+  --bpl-black-grey: #201B18; --bpl-grey: #A3A0A1; --bpl-snow: #F2F2F2;
+  --bpl-deep-red: #59091E; --bpl-blood-red: #C7233E; --bpl-light-red: #EE2645;
+  --ui-text-2: #5F5A5B; --ui-divider: #E6E3E3; --ui-border: #D9D6D6; --ui-sidebar-active: #3A3431; --ui-surface: #FFFFFF;
+  --st-neutral-fg: #5F5A5B; --st-neutral-bg: #EDEBEB;
+  --st-progress-fg: #1F5FAD; --st-progress-bg: #E8F0FA;
+  --st-warn-fg: #8A4B00; --st-warn-bg: #FBEFDF;
+  --st-done-fg: #1E6B3A; --st-done-bg: #E6F2EA;
+  --st-reject-fg: #59091E; --st-reject-bg: #F6E6EA;
+  --font-heading: 'Inter', 'Noto Sans Thai Variable', sans-serif;
+  --font-body: 'Sarabun', sans-serif;
+  --font-num: 'Inter', sans-serif;
+  --radius-control: 8px; --radius-card: 12px; --tap: 44px;
+}
