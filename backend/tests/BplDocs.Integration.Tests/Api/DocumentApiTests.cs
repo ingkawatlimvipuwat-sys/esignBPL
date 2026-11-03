@@ -315,7 +315,7 @@ public class DocumentApiTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task Excluded_vp_gets_404_on_detail_activity_and_version_upload_while_md_and_vp_can_read()
+    public async Task Excluded_vp_gets_404_on_detail_activity_confirm_and_version_upload_while_md_and_vp_can_read()
     {
         var creator = await api.ClientAsAsync("creator");
         var (fin, _, memo) = await LookupsAsync(creator);
@@ -326,6 +326,8 @@ public class DocumentApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         (await excluded.GetAsync($"/api/v1/documents/{created.Id}", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await excluded.GetAsync($"/api/v1/documents/{created.Id}/activity", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await excluded.PostAsJsonAsync($"/api/v1/documents/{created.Id}/confirm", new { classification = "Confidential", expectedVersion = 0 }, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        using var upload = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/documents/{created.Id}/versions") { Content = Form(TestPdfs.WithText("excluded v2"), null, "v2.pdf") };
+        (await excluded.SendAsync(upload, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         foreach (var who in new[] { "md", "vp" })
         {
             var c = await api.ClientAsAsync(who);
