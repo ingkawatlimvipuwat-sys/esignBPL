@@ -19,7 +19,7 @@ internal static class AdminSupport
     public static readonly Capability[] ProtectedCapabilities = [Capability.ViewAllNoExclusions, Capability.AssignRestrictedRoles, Capability.SystemAdministration];
 
     /// Roles with these capabilities cannot be disabled (D-026).
-    public static readonly Capability[] UndisableableCapabilities = [Capability.ViewAllNoExclusions, Capability.AssignRestrictedRoles, Capability.RecordsAdministration];
+    public static readonly Capability[] UndisableableCapabilities = [Capability.ViewAllNoExclusions, Capability.AssignRestrictedRoles, Capability.RecordsAdministration, Capability.SystemAdministration];
 
     public static IResult? RequireRecords(Actor a) => a.Has(Capability.RecordsAdministration) ? null : Problems.Forbidden("forbidden");
 

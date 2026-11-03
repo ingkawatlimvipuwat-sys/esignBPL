@@ -83,4 +83,14 @@ public class AdminGuardApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         del.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await Body(del)).ShouldContain("last_holder");
     }
+
+    [Fact]
+    public async Task System_administration_role_cannot_be_disabled()
+    {
+        var records = await api.ClientAsAsync("records");
+        var role = (await records.GetFromJsonAsync<List<RoleDto>>("/api/v1/admin/roles", Ct))!.Single(r => r.Key == "tech-admin");
+        var res = await records.PutAsJsonAsync($"/api/v1/admin/roles/{role.Id}", new { nameEn = "Technical administrator", nameTh = "x", isEnabled = false }, Ct);
+        res.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await Body(res)).ShouldContain("protected_role");
+    }
 }

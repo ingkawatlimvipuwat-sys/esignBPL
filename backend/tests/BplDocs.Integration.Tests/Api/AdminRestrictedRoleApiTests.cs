@@ -51,6 +51,8 @@ public class AdminRestrictedRoleApiTests(ApiFactory api) : IClassFixture<ApiFact
         audit.ShouldContain(creator.ToString());
         audit.ShouldContain(roles.Single(x => x.Key == "md").Id.ToString());
         audit.ShouldContain("update_role");
+        audit.ShouldContain("\"remove\"");
+        audit.ShouldContain("\"assign\"");
         (await records.GetStringAsync("/api/v1/admin/roles", Ct)).ShouldNotContain("Hijacked");
     }
 }
