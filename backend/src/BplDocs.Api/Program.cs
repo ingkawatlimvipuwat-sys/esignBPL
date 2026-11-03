@@ -21,6 +21,11 @@ builder.Services.AddScoped<UploadService>();
 builder.Services.AddScoped<CurrentActor>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddProblemDetails();
+// Enums travel as strings in JSON requests and responses.
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
+// D-019: uploads are buffered in memory; multipart bodies are limited to the PDF limit plus 1 MB of framing and metadata.
+builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o =>
+    o.MultipartBodyLengthLimit = builder.Configuration.GetValue("Uploads:MaxBytes", 25L * 1024 * 1024) + 1024 * 1024);
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
@@ -53,7 +58,8 @@ if (app.Environment.IsDevelopment()) api.MapDevEndpoints();
 // including for multipart uploads.
 var secured = api.MapGroup("").DisableAntiforgery().RequireAuthorization().AddEndpointFilter<RequireActiveActorFilter>().AddEndpointFilter<CsrfFilter>();
 secured.MapMeEndpoints();
-// Later tasks: secured.MapDocumentEndpoints(); MapFileEndpoints(); MapAccessEndpoints(); MapExclusionRequestEndpoints(); MapAdminEndpoints(); MapSavedViewEndpoints();
+secured.MapDocumentEndpoints();
+// Later tasks: MapFileEndpoints(); MapAccessEndpoints(); MapExclusionRequestEndpoints(); MapAdminEndpoints(); MapSavedViewEndpoints();
 
 // Unknown API routes are a plain 404 for everyone (the fallback policy would otherwise answer 401 and blur
 // "route does not exist", e.g. dev endpoints outside Development).

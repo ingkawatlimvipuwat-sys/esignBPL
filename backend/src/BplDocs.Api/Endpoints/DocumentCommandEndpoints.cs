@@ -1,0 +1,190 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using BplDocs.Api.Auth;
+using BplDocs.Api.Contracts;
+using BplDocs.Api.Errors;
+using BplDocs.Domain.Access;
+using BplDocs.Domain.Documents;
+using BplDocs.Infrastructure.Audit;
+using BplDocs.Infrastructure.Persistence;
+using BplDocs.Infrastructure.Uploads;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.EntityFrameworkCore;
+
+namespace BplDocs.Api.Endpoints;
+
+/// Write side of the document API: registration, new versions, confirmation. Authorization is decided here, before the
+/// upload service runs; the service itself performs no authorization.
+public static class DocumentCommandEndpoints
+{
+    private static readonly JsonSerializerOptions MetadataJson = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    };
+
+    public static void MapDocumentCommandEndpoints(this RouteGroupBuilder g)
+    {
+        g.MapPost("/documents", RegisterAsync);
+        g.MapPost("/documents/{id:guid}/versions", AddVersionAsync);
+        g.MapPost("/documents/{id:guid}/confirm", ConfirmAsync);
+    }
+
+    // ---- register ----------------------------------------------------------------------------------------------
+
+    private static async Task<IResult> RegisterAsync(HttpContext c, UploadService uploads, BplDocsDbContext db, IConfiguration cfg, CancellationToken ct)
+    {
+        var key = IdempotencyKey(c); if (key.Error is not null) return key.Error;
+        var form = await ReadFormAsync(c, cfg, ct); if (form.Error is not null) return form.Error;
+        var upload = form.Form!.Files.GetFile("file");
+        if (upload is null || upload.Length == 0) return Problems.BadRequest("file_required", "A PDF file is required in the 'file' part.");
+        if (form.Form.Files.Count != 1) return Problems.BadRequest("single_file_required", "Exactly one file is accepted.");
+        if (!form.Form.TryGetValue("metadata", out var raw) || raw.Count != 1) return Problems.BadRequest("metadata_required", "The 'metadata' part is required.");
+        RegisterDocumentRequest? req;
+        try { req = JsonSerializer.Deserialize<RegisterDocumentRequest>(raw[0]!, MetadataJson); }
+        catch (JsonException) { return Problems.BadRequest("invalid_metadata_json", "The metadata part is not valid JSON for this request."); }
+        if (req is null) return Problems.BadRequest("invalid_metadata_json", "The metadata part is empty.");
+
+        var errors = new List<(string, string)>();
+        if (req.DepartmentId == Guid.Empty) errors.Add(("departmentId", "required"));
+        if (req.TypeId == Guid.Empty) errors.Add(("typeId", "required"));
+        if (errors.Count > 0) return Problems.Validation(errors.ToArray());
+
+        var actor = c.Actor();
+        if (!DocumentAccessPolicy.CanRegisterIn(actor, req.DepartmentId)) return Problems.Forbidden("forbidden_department");
+
+        if (req.Classification is null) errors.Add(("classification", "required"));
+        if (req.SignatureMethod is null) errors.Add(("signatureMethod", "required"));
+        // Never silently unknown: a missing date must be declared unknown explicitly, and a given date cannot also be unknown.
+        if (req.DocumentDate is null && !req.DocumentDateUnknown) errors.Add(("documentDate", "required_or_unknown"));
+        if (req.DocumentDate is not null && req.DocumentDateUnknown) errors.Add(("documentDateUnknown", "conflicts_with_date"));
+        if (errors.Count > 0) return Problems.Validation(errors.ToArray());
+
+        var cmd = new RegisterCommand(key.Value!, req.Title ?? "", req.Description, req.DepartmentId, req.TypeId, req.DocumentDate, req.DueDate,
+            req.Classification!.Value, req.SignatureMethod!.Value, req.Provenance ?? Provenance.Registered, req.Tags ?? [],
+            upload.FileName, await ReadAllAsync(upload, ct));
+        var result = await uploads.RegisterAsync(actor.UserId, cmd, c.CorrelationId(), ct);
+        if (result.Outcome is UploadOutcome.Created or UploadOutcome.Replayed)
+        {
+            // A replay is answered only if the caller can still see the document (exclusions may have been added since).
+            if (result.Outcome == UploadOutcome.Replayed &&
+                (await db.LoadFactsAsync(result.DocumentId, ct) is not { } f || !DocumentAccessPolicy.CanView(actor, f)))
+                return Problems.DocumentNotFound();
+            var reference = await db.Documents.AsNoTracking().Where(d => d.Id == result.DocumentId).Select(d => d.Reference).SingleAsync(ct);
+            var body = new CreatedDocument(result.DocumentId, reference);
+            return result.Outcome == UploadOutcome.Created ? Results.Created($"/api/v1/documents/{body.Id}", body) : Results.Ok(body);
+        }
+        return MapFailure(result);
+    }
+
+    // ---- add version -------------------------------------------------------------------------------------------
+
+    private static async Task<IResult> AddVersionAsync(Guid id, HttpContext c, UploadService uploads, BplDocsDbContext db, IConfiguration cfg, CancellationToken ct)
+    {
+        var actor = c.Actor();
+        var facts = await db.LoadFactsAsync(id, ct);
+        if (facts is null || !DocumentAccessPolicy.CanView(actor, facts)) return Problems.DocumentNotFound();
+        if (!DocumentAccessPolicy.CanAddVersion(actor, facts)) return Problems.Forbidden("forbidden");
+
+        var key = IdempotencyKey(c); if (key.Error is not null) return key.Error;
+        var form = await ReadFormAsync(c, cfg, ct); if (form.Error is not null) return form.Error;
+        var upload = form.Form!.Files.GetFile("file");
+        if (upload is null || upload.Length == 0) return Problems.BadRequest("file_required", "A PDF file is required in the 'file' part.");
+        if (form.Form.Files.Count != 1) return Problems.BadRequest("single_file_required", "Exactly one file is accepted.");
+
+        var result = await uploads.AddVersionAsync(actor.UserId, id, key.Value!, upload.FileName, await ReadAllAsync(upload, ct), c.CorrelationId(), ct);
+        if (result.Outcome is UploadOutcome.Created or UploadOutcome.Replayed)
+        {
+            var number = await db.DocumentVersions.AsNoTracking().Where(v => v.Id == result.VersionId).Select(v => v.Number).SingleAsync(ct);
+            var body = new CreatedVersion(result.VersionId!.Value, number);
+            return result.Outcome == UploadOutcome.Created ? Results.Created($"/api/v1/documents/{id}", body) : Results.Ok(body);
+        }
+        return MapFailure(result);
+    }
+
+    // ---- confirm -----------------------------------------------------------------------------------------------
+
+    private static async Task<IResult> ConfirmAsync(Guid id, ConfirmRequest? req, HttpContext c, BplDocsDbContext db, CancellationToken ct)
+    {
+        var actor = c.Actor();
+        var facts = await db.LoadFactsAsync(id, ct);
+        if (facts is null || !DocumentAccessPolicy.CanView(actor, facts)) return Problems.DocumentNotFound();
+        if (!DocumentAccessPolicy.CanConfirmRegistration(actor, facts)) return Problems.Forbidden("forbidden");
+        if (req?.Classification is not { } classification) return Problems.Validation(("classification", "required"));
+        if (!Enum.IsDefined(classification)) return Problems.Validation(("classification", "invalid"));
+
+        var doc = await db.Documents.SingleOrDefaultAsync(d => d.Id == id, ct);
+        if (doc is null) return Problems.DocumentNotFound();
+        if (doc.Status != DocumentStatus.Draft) return Problems.Conflict("not_draft", "Only a draft registration can be confirmed.");
+        Guid? newOwner = null;
+        if (req.OwnerId is { } ownerId)
+        {
+            if (!await db.Users.AnyAsync(u => u.Id == ownerId && u.IsActive, ct)) return Problems.Validation(("ownerId", "unknown_or_inactive"));
+            newOwner = ownerId;
+        }
+
+        // Optimistic concurrency: the caller's token is compared against the row's xmin when the UPDATE runs.
+        db.Entry(doc).Property(d => d.Version).OriginalValue = req.ExpectedVersion;
+        var before = new { classification = doc.Classification.ToString(), ownerId = doc.OwnerId };
+        doc.Status = DocumentStatus.Registered;
+        doc.Classification = classification;
+        if (newOwner is { } o) doc.OwnerId = o;
+        AuditWriter.Record(db, actor.UserId, "document.confirmed", id, c.CorrelationId(),
+            new { reference = doc.Reference, status = "Registered", from = before.classification, to = classification.ToString() },
+            "DocumentRegistrationConfirmed");
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Problems.Conflict("concurrency", "The document was changed by someone else. Reload and try again."); }
+        return Results.Ok(new ConfirmedDocument(doc.Id, doc.Status, doc.Version));
+    }
+
+    // ---- helpers -----------------------------------------------------------------------------------------------
+
+    private static (string? Value, IResult? Error) IdempotencyKey(HttpContext c)
+    {
+        var key = c.Request.Headers["Idempotency-Key"].ToString().Trim();
+        if (key.Length == 0) return (null, Problems.BadRequest("idempotency_key_required", "The Idempotency-Key header is required."));
+        if (key.Length > 100) return (null, Problems.BadRequest("idempotency_key_invalid", "The Idempotency-Key header is too long."));
+        return (key, null);
+    }
+
+    private static async Task<(IFormCollection? Form, IResult? Error)> ReadFormAsync(HttpContext c, IConfiguration cfg, CancellationToken ct)
+    {
+        if (!c.Request.HasFormContentType) return (null, Problems.BadRequest("multipart_required", "A multipart/form-data body is required."));
+        var max = cfg.GetValue("Uploads:MaxBytes", 25L * 1024 * 1024);
+        var limit = c.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = max + 1024 * 1024;   // file plus metadata and multipart framing
+        try { return (await c.Request.ReadFormAsync(ct), null); }
+        catch (Exception ex) when (ex is InvalidDataException or BadHttpRequestException or IOException)
+        {
+            return (null, Problems.BadRequest("malformed_multipart", "The multipart body is malformed or too large."));
+        }
+    }
+
+    /// D-019: uploads are held in memory (limited by Uploads:MaxBytes, at most 25 MB).
+    private static async Task<byte[]> ReadAllAsync(IFormFile f, CancellationToken ct)
+    {
+        await using var s = f.OpenReadStream();
+        using var ms = new MemoryStream((int)Math.Min(f.Length, int.MaxValue));
+        await s.CopyToAsync(ms, ct);
+        return ms.ToArray();
+    }
+
+    private static IResult MapFailure(UploadResult r) => (r.Outcome, r.Reason) switch
+    {
+        (UploadOutcome.KeyConflict, _) => Problems.Conflict("idempotency_key_reused", "This Idempotency-Key was already used with different content."),
+        (_, "invalid_metadata") => Problems.Validation((FieldName(r.Field), "invalid")),
+        (_, "document_not_found") => Problems.DocumentNotFound(),
+        (_, "version_conflict") => Problems.Conflict("version_conflict", "Another version was added at the same time. Retry."),
+        (_, "scanner_unavailable") => Results.Problem(statusCode: 503, type: "scanner_unavailable", title: "File scanning is not available."),
+        _ => Results.Problem(statusCode: 422, type: "upload_rejected", title: "The file was rejected.",
+                 extensions: new Dictionary<string, object?> { ["reason"] = r.Reason }),
+    };
+
+    /// Service field names are snake_case; the API uses camelCase, and `filename` is the `file` part.
+    private static string FieldName(string? field) => field switch
+    {
+        null or "" => "metadata",
+        "filename" => "file",
+        _ => string.Concat(field.Split('_').Select((p, i) => i == 0 ? p : char.ToUpperInvariant(p[0]) + p[1..])),
+    };
+}
