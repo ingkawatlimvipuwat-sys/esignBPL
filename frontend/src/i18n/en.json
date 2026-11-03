@@ -60,7 +60,39 @@
     "emptyFiltered": "No documents in this list"
   },
   "register": {
-    "searchPlaceholder": "Search title, reference or document text"
+    "searchPlaceholder": "Search title, reference or document text",
+    "title": "Document register",
+    "subtitle": "Documents you are allowed to access.",
+    "searchLabel": "Search the register",
+    "any": "Any",
+    "savedViews": "Saved views",
+    "allAccessible": "All I can access",
+    "saveView": "Save current view",
+    "viewName": "View name",
+    "saveViewConfirm": "Save view",
+    "saveViewFailed": "The view could not be saved.",
+    "deleteView": "Delete saved view {{name}}",
+    "filters": "Filters",
+    "department": "Department",
+    "type": "Type",
+    "status": "Status",
+    "classification": "Classification",
+    "provenance": "Origin",
+    "dateFrom": "Document date from",
+    "dateTo": "Document date to",
+    "tag": "Tag",
+    "col": {
+      "reference": "Reference",
+      "title": "Title",
+      "type": "Type",
+      "department": "Department",
+      "documentDate": "Document date",
+      "status": "Status"
+    },
+    "showing": "Showing {{from}}–{{to}} of {{total}} documents you can access",
+    "emptyTitle": "No documents found",
+    "emptyBody": "Documents you can access appear here once they are registered.",
+    "emptyFiltered": "Try a different search or clear the filters."
   },
   "status": {
     "Draft": "Draft",
@@ -95,7 +127,8 @@
     "previous": "Previous",
     "next": "Next",
     "pageOf": "Page {{page}} of {{pages}}",
-    "paging": "Pages"
+    "paging": "Pages",
+    "cancel": "Cancel"
   },
   "notFound": {
     "title": "Page not found",
@@ -131,5 +164,93 @@
     "RecordsAdministration": "Records administration",
     "AssignRestrictedRoles": "Assign restricted roles",
     "SystemAdministration": "System administration"
+  },
+  "form": {
+    "breadcrumb": "Breadcrumb",
+    "subtitle": "Saved as a draft until the department administrator confirms classification and ownership.",
+    "choose": "Choose…",
+    "optional": "optional",
+    "submit": "Submit for confirmation",
+    "submitting": "Submitting…",
+    "draftNote": "The document is saved as a draft after you submit.",
+    "file": {
+      "legend": "1 · File",
+      "label": "PDF file",
+      "hint": "PDF only, up to {{size}} MB. The file cannot be changed after submitting; add a new version instead.",
+      "checks": "When you submit, the server checks the file type and size, scans it for malware, rejects scripts and active content, and records its SHA-256 fingerprint."
+    },
+    "details": {
+      "legend": "2 · Details",
+      "title": "Title",
+      "department": "Department",
+      "noDepartment": "You are not a member of any department, so you cannot register documents.",
+      "type": "Document type",
+      "documentDate": "Document date",
+      "documentDateHint": "The date written on the document",
+      "dateUnknown": "Date is unknown",
+      "dueDate": "Due date",
+      "classification": "Classification label",
+      "classificationNote": "A label for filing and search. It does not change who can access the document; access is set in step 4.",
+      "description": "Description",
+      "tags": "Tags",
+      "tagsHint": "Separate tags with commas"
+    },
+    "method": {
+      "legend": "3 · Signing method",
+      "None": "Not decided yet",
+      "NoneDesc": "The department administrator decides the signing method later.",
+      "AlreadySigned": "Already signed (historical import)",
+      "AlreadySignedDesc": "The document was signed on paper before. It is recorded as an imported record.",
+      "later": "Physical-signature and electronic-signing workflows arrive in a later release."
+    },
+    "access": {
+      "legend": "4 · Who can access it?",
+      "summary": "By policy: the MD, all VPs, administrators of the document's department, and you as creator.",
+      "summaryDept": "By policy: the MD, all VPs, {{dept}} department administrators, and you as creator.",
+      "exclusionNote": "After the document is created you can share it with others, or request an exclusion, on the document page."
+    },
+    "errors": {
+      "invalid": "This value is not valid.",
+      "generic": "The document could not be registered. Please try again.",
+      "forbidden": "You cannot register documents in this department.",
+      "idempotency_key_reused": "The submission changed since the last attempt. Please submit again.",
+      "scanner_unavailable": "File scanning is not available right now, so nothing was registered. Try again later or contact IT.",
+      "file": {
+        "required": "Choose a PDF file.",
+        "not_pdf": "The file is not a PDF.",
+        "too_large": "The file is too large (maximum 25 MB).",
+        "active_content": "The PDF contains scripts or active content and cannot be accepted.",
+        "malware": "The file failed the malware scan and was rejected.",
+        "encrypted": "The PDF is password-protected. Upload an unprotected copy.",
+        "malformed": "The PDF is damaged or unreadable.",
+        "rejected": "The file was rejected."
+      },
+      "title": {
+        "required": "Enter a title.",
+        "invalid": "The title is empty, too long or contains invalid characters."
+      },
+      "departmentId": {
+        "required": "Choose a department."
+      },
+      "typeId": {
+        "required": "Choose a document type."
+      },
+      "documentDate": {
+        "required_or_unknown": "The document date is required, or tick “Date is unknown”.",
+        "conflicts_with_date": "Remove the date or untick “Date is unknown”."
+      },
+      "classification": {
+        "required": "Choose a classification label."
+      },
+      "description": {
+        "invalid": "The description is too long."
+      },
+      "tags": {
+        "invalid": "Up to 20 tags of up to 40 characters each."
+      },
+      "dueDate": {
+        "invalid": "The due date is not valid."
+      }
+    }
   }
 }

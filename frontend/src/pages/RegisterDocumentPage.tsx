@@ -1,0 +1,222 @@
+import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
+import { FileText, Info } from 'lucide-react'
+import { ApiError, newIdempotencyKey } from '../api/client'
+import { useLookups, useMe, useRegisterDocument } from '../api/hooks'
+import type { Classification, RegisterDocumentRequest, SignatureMethod } from '../api/types'
+
+export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+const CLASSIFICATIONS: Classification[] = ['GeneralInternal', 'DepartmentRestricted', 'Confidential', 'HighlyRestricted']
+const REASONS = ['not_pdf', 'active_content', 'malware', 'too_large', 'encrypted', 'malformed']
+type Method = Extract<SignatureMethod, 'None' | 'AlreadySigned'>
+
+interface FormState {
+  file: File | null; title: string; departmentId: string; typeId: string
+  documentDate: string; dateUnknown: boolean; dueDate: string
+  classification: Classification | ''; method: Method; description: string; tags: string
+}
+const EMPTY: FormState = {
+  file: null, title: '', departmentId: '', typeId: '', documentDate: '', dateUnknown: false, dueDate: '',
+  classification: '', method: 'None', description: '', tags: '',
+}
+
+/** Error code (from client checks or the API) per form field. */
+type Errors = Partial<Record<'file' | 'title' | 'departmentId' | 'typeId' | 'documentDate' | 'dueDate' | 'classification' | 'description' | 'tags' | 'form', string>>
+
+function validate(f: FormState): Errors {
+  const e: Errors = {}
+  if (!f.file) e.file = 'required'
+  else if (f.file.size > MAX_UPLOAD_BYTES) e.file = 'too_large'
+  else if (f.file.type !== 'application/pdf' && !f.file.name.toLowerCase().endsWith('.pdf')) e.file = 'not_pdf'
+  if (!f.title.trim()) e.title = 'required'
+  if (!f.departmentId) e.departmentId = 'required'
+  if (!f.typeId) e.typeId = 'required'
+  if (!f.documentDate && !f.dateUnknown) e.documentDate = 'required_or_unknown'
+  if (!f.classification) e.classification = 'required'
+  return e
+}
+
+function Field({ id, label, error, hint, optional, children }: { id: string; label: string; error?: string; hint?: string; optional?: boolean; children: ReactNode }) {
+  const { t } = useTranslation()
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}{optional && <span className="muted"> ({t('form.optional')})</span>}</label>
+      {children}
+      {hint && <span id={`${id}-hint`} className="muted">{hint}</span>}
+      {error && <span id={`${id}-err`} role="alert" className="field-error">{error}</span>}
+    </div>
+  )
+}
+
+export function RegisterDocumentPage() {
+  const { t, i18n } = useTranslation()
+  const th = i18n.language === 'th'
+  const navigate = useNavigate()
+  const me = useMe()
+  const lookups = useLookups()
+  const register = useRegisterDocument()
+  const [f, setF] = useState<FormState>(EMPTY)
+  const [submitted, setSubmitted] = useState(false)
+  const [server, setServer] = useState<Errors>({})
+  const keyRef = useRef<string>(newIdempotencyKey())   // one key per form session; reused on retry
+
+  const allowedDepts = useMemo(() => {
+    const ids = new Set([...(me.data?.memberDepartmentIds ?? []), ...(me.data?.adminDepartmentIds ?? [])])
+    return (lookups.data?.departments ?? []).filter((d) => ids.has(d.id))
+  }, [me.data, lookups.data])
+  const departmentId = f.departmentId || (allowedDepts.length === 1 ? allowedDepts[0].id : '')
+  const dept = allowedDepts.find((d) => d.id === departmentId)
+
+  const update = (patch: Partial<FormState>) => { setF((s) => ({ ...s, ...patch })); setServer({}) }
+  const client = submitted ? validate({ ...f, departmentId }) : {}
+  const codes: Errors = { ...client, ...server }
+  /** Translate an error code; unknown codes fall back to a generic message. */
+  const msg = (field: keyof Errors, code?: string) => {
+    if (!code) return undefined
+    const key = `form.errors.${field}.${code}`
+    return i18n.exists(key) ? t(key) : t('form.errors.invalid')
+  }
+  const err = (field: keyof Errors) => msg(field, codes[field])
+  const aria = (field: keyof Errors, id: string, hint?: boolean) => ({
+    'aria-invalid': codes[field] ? true : undefined,
+    'aria-describedby': [hint ? `${id}-hint` : '', codes[field] ? `${id}-err` : ''].filter(Boolean).join(' ') || undefined,
+  })
+
+  function onSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    setSubmitted(true)
+    const v = validate({ ...f, departmentId })
+    if (Object.keys(v).length) {
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
+      return
+    }
+    const imported = f.method === 'AlreadySigned'
+    const metadata: RegisterDocumentRequest = {
+      title: f.title.trim(), description: f.description.trim() || undefined, departmentId, typeId: f.typeId,
+      documentDate: f.dateUnknown ? null : f.documentDate, documentDateUnknown: f.dateUnknown, dueDate: f.dueDate || null,
+      classification: f.classification as Classification, signatureMethod: f.method, provenance: imported ? 'Imported' : 'Registered',
+      tags: f.tags.split(',').map((x) => x.trim()).filter(Boolean),
+    }
+    register.mutate({ metadata, file: f.file!, idempotencyKey: keyRef.current }, {
+      onSuccess: (created) => navigate(`/documents/${created.id}`),
+      onError: (error) => {
+        const next: Errors = {}
+        if (error instanceof ApiError) {
+          if (error.status === 413) next.file = 'too_large'
+          else if (error.status === 503) next.form = 'scanner_unavailable'
+          else if (error.status === 422 && error.type === 'upload_rejected') {
+            const reason = (error.body as { reason?: string } | null)?.reason
+            next.file = reason && REASONS.includes(reason) ? reason : 'rejected'
+          } else if (error.status === 422 && error.type === 'validation_error') {
+            for (const [field, list] of Object.entries(error.fieldErrors)) {
+              const key = (field === 'documentDateUnknown' ? 'documentDate' : field === 'metadata' ? 'form' : field) as keyof Errors
+              next[key in EMPTY || key === 'form' ? key : 'form'] = list[0]
+            }
+          } else if (error.status === 403) next.form = 'forbidden'
+          else if (error.type === 'idempotency_key_reused') { keyRef.current = newIdempotencyKey(); next.form = 'idempotency_key_reused' }
+          else next.form = 'generic'
+        } else next.form = 'generic'
+        setServer(next)
+      },
+    })
+  }
+
+  const fileId = 'rd-file'
+  return (
+    <>
+      <nav aria-label={t('form.breadcrumb')} className="muted"><Link to="/register">{t('nav.register')}</Link> / <span>{t('actions.registerDocument')}</span></nav>
+      <header className="page-head">
+        <h1>{t('actions.registerDocument')}</h1>
+        <p>{t('form.subtitle')}</p>
+      </header>
+      <form className="form" onSubmit={onSubmit} noValidate aria-busy={register.isPending}>
+        {codes.form && <div className="banner banner-error" role="alert">{codes.form === 'scanner_unavailable' ? t('form.errors.scanner_unavailable') : msg('form', codes.form)}</div>}
+
+        <fieldset className="card">
+          <legend>{t('form.file.legend')}</legend>
+          <Field id={fileId} label={t('form.file.label')} error={err('file')} hint={t('form.file.hint', { size: MAX_UPLOAD_BYTES / 1024 / 1024 })}>
+            <input id={fileId} type="file" accept="application/pdf,.pdf" {...aria('file', fileId, true)}
+              onChange={(e) => update({ file: e.target.files?.[0] ?? null })} />
+          </Field>
+          {f.file && <p className="muted"><FileText aria-hidden="true" size={16} /> {f.file.name} · {(f.file.size / 1024 / 1024).toFixed(2)} MB</p>}
+          <p className="muted"><Info aria-hidden="true" size={16} /> {t('form.file.checks')}</p>
+        </fieldset>
+
+        <fieldset className="card">
+          <legend>{t('form.details.legend')}</legend>
+          <Field id="rd-title" label={t('form.details.title')} error={err('title')}>
+            <input id="rd-title" value={f.title} maxLength={300} {...aria('title', 'rd-title')} onChange={(e) => update({ title: e.target.value })} />
+          </Field>
+          <Field id="rd-dept" label={t('form.details.department')} error={err('departmentId')}
+            hint={me.data && allowedDepts.length === 0 && !lookups.isPending ? t('form.details.noDepartment') : undefined}>
+            <select id="rd-dept" value={departmentId} {...aria('departmentId', 'rd-dept', allowedDepts.length === 0)} onChange={(e) => update({ departmentId: e.target.value })}>
+              <option value="">{t('form.choose')}</option>
+              {allowedDepts.map((d) => <option key={d.id} value={d.id}>{th ? d.nameTh : d.nameEn}</option>)}
+            </select>
+          </Field>
+          <Field id="rd-type" label={t('form.details.type')} error={err('typeId')}>
+            <select id="rd-type" value={f.typeId} {...aria('typeId', 'rd-type')} onChange={(e) => update({ typeId: e.target.value })}>
+              <option value="">{t('form.choose')}</option>
+              {(lookups.data?.types ?? []).map((x) => <option key={x.id} value={x.id}>{th ? x.nameTh : x.nameEn}</option>)}
+            </select>
+          </Field>
+          <Field id="rd-date" label={t('form.details.documentDate')} hint={t('form.details.documentDateHint')} error={err('documentDate')}>
+            <input id="rd-date" type="date" value={f.documentDate} disabled={f.dateUnknown} {...aria('documentDate', 'rd-date', true)}
+              onChange={(e) => update({ documentDate: e.target.value })} />
+          </Field>
+          <label className="check">
+            <input type="checkbox" checked={f.dateUnknown} onChange={(e) => update({ dateUnknown: e.target.checked, documentDate: e.target.checked ? '' : f.documentDate })} />
+            <span>{t('form.details.dateUnknown')}</span>
+          </label>
+          <Field id="rd-due" label={t('form.details.dueDate')} optional error={err('dueDate')}>
+            <input id="rd-due" type="date" value={f.dueDate} {...aria('dueDate', 'rd-due')} onChange={(e) => update({ dueDate: e.target.value })} />
+          </Field>
+          <fieldset className="radios" aria-describedby="rd-class-note">
+            <legend>{t('form.details.classification')}</legend>
+            {CLASSIFICATIONS.map((c) => (
+              <label key={c} className="check">
+                <input type="radio" name="classification" value={c} checked={f.classification === c} aria-invalid={codes.classification ? true : undefined}
+                  onChange={() => update({ classification: c })} />
+                <span>{t(`classification.${c}`)}</span>
+              </label>
+            ))}
+            <p id="rd-class-note" className="muted">{t('form.details.classificationNote')}</p>
+            {err('classification') && <span role="alert" className="field-error">{err('classification')}</span>}
+          </fieldset>
+          <Field id="rd-desc" label={t('form.details.description')} optional error={err('description')}>
+            <textarea id="rd-desc" rows={3} maxLength={4000} value={f.description} {...aria('description', 'rd-desc')} onChange={(e) => update({ description: e.target.value })} />
+          </Field>
+          <Field id="rd-tags" label={t('form.details.tags')} optional hint={t('form.details.tagsHint')} error={err('tags')}>
+            <input id="rd-tags" value={f.tags} {...aria('tags', 'rd-tags', true)} onChange={(e) => update({ tags: e.target.value })} />
+          </Field>
+        </fieldset>
+
+        <fieldset className="card">
+          <legend>{t('form.method.legend')}</legend>
+          {(['None', 'AlreadySigned'] as Method[]).map((m) => (
+            <label key={m} className="check">
+              <input type="radio" name="method" value={m} checked={f.method === m} onChange={() => update({ method: m })} />
+              <span><strong>{t(`form.method.${m}`)}</strong><br /><span className="muted">{t(`form.method.${m}Desc`)}</span></span>
+            </label>
+          ))}
+          <p className="muted"><Info aria-hidden="true" size={16} /> {t('form.method.later')}</p>
+        </fieldset>
+
+        <fieldset className="card">
+          <legend>{t('form.access.legend')}</legend>
+          <p>{dept ? t('form.access.summaryDept', { dept: th ? dept.nameTh : dept.nameEn }) : t('form.access.summary')}</p>
+          <p className="muted">{t('form.access.exclusionNote')}</p>
+        </fieldset>
+
+        <div className="form-actions">
+          <p className="muted">{t('form.draftNote')}</p>
+          <Link className="btn btn-secondary" to="/register">{t('common.cancel')}</Link>
+          <button type="submit" className="btn btn-primary" disabled={register.isPending}>{register.isPending ? t('form.submitting') : t('form.submit')}</button>
+        </div>
+      </form>
+    </>
+  )
+}
+
+export default RegisterDocumentPage

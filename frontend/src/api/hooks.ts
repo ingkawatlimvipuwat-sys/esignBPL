@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api, newIdempotencyKey } from './client'
 import type {
   AccessAdded, AccessView, ActionsResponse, ActivityItem, AddAccessRequest, ConfirmRequest, ConfirmedDocument, CreatedDocument, Decided, Department,
-  DocumentDetail, DocumentFilter, DocumentPage, DocumentTypeDto, EffectiveViewers, ExclusionRequestDto, Me, MyRequestsPage, RegisterDocumentRequest,
+  DocumentDetail, DocumentFilter, DocumentPage, DocumentTypeDto, EffectiveViewers, ExclusionRequestDto, Me, MyRequestsPage, RegisterDocumentRequest, SavedViewDto,
 } from './types'
 
 export const keys = {
@@ -16,6 +16,7 @@ export const keys = {
   myActions: ['my', 'actions'] as const,
   myRequests: ['my', 'requests'] as const,
   lookups: ['lookups'] as const,
+  savedViews: ['saved-views'] as const,
 }
 
 function qs(f: object): string {
@@ -26,7 +27,8 @@ function qs(f: object): string {
 }
 
 export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => api<Me>('/me'), retry: false })
-export const useDocuments = (filter: DocumentFilter) => useQuery({ queryKey: keys.documents(filter), queryFn: () => api<DocumentPage>(`/documents${qs(filter)}`) })
+export const useDocuments = (filter: DocumentFilter) =>
+  useQuery({ queryKey: keys.documents(filter), queryFn: () => api<DocumentPage>(`/documents${qs(filter)}`), placeholderData: keepPreviousData })
 export const useDocument = (id: string) => useQuery({ queryKey: keys.document(id), queryFn: () => api<DocumentDetail>(`/documents/${id}`), retry: false })
 export const useActivity = (id: string) => useQuery({ queryKey: keys.activity(id), queryFn: () => api<ActivityItem[]>(`/documents/${id}/activity`) })
 export const useAccess = (id: string) => useQuery({ queryKey: keys.access(id), queryFn: () => api<AccessView>(`/documents/${id}/access`) })
@@ -118,5 +120,23 @@ export function useDecideExclusionRequest(documentId: string) {
       void qc.invalidateQueries({ queryKey: keys.access(documentId) })
       void qc.invalidateQueries({ queryKey: keys.myActions })
     },
+  })
+}
+
+export const useSavedViews = () => useQuery({ queryKey: keys.savedViews, queryFn: () => api<SavedViewDto[]>('/saved-views') })
+
+export function useCreateSavedView() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { name: string; query: Record<string, unknown> }) => api<SavedViewDto>('/saved-views', { method: 'POST', body: JSON.stringify(body) }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: keys.savedViews }) },
+  })
+}
+
+export function useDeleteSavedView() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`/saved-views/${id}`, { method: 'DELETE' }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: keys.savedViews }) },
   })
 }
