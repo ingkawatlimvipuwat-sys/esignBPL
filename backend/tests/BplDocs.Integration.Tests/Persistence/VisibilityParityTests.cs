@@ -117,7 +117,7 @@ public class VisibilityParityTests(PostgresDatabase db) : IClassFixture<Postgres
         await using var ctx = BplDocsDbContext.Create(db.ConnectionString);
         var s = new Seed(ctx); await s.BaseAsync(ct);
         var vp = await s.UserAsync("vp2", s.VpRole, null, ct: ct);
-        var d = await s.DocumentAsync("revoked", Guid.NewGuid(), s.Finance, ct, (PrincipalKind.User, vp.Id, AccessEffect.Exclude));
+        var d = await s.DocumentAsync("revoked", vp.Id, s.Finance, ct, (PrincipalKind.User, vp.Id, AccessEffect.Exclude));
         var entry = await ctx.AccessEntries.SingleAsync(a => a.DocumentId == d.Id, ct);
         entry.RevokedAt = DateTimeOffset.UtcNow; entry.RevokedBy = vp.Id; await ctx.SaveChangesAsync(ct);
         var actor = (await ActorLoader.LoadAsync(ctx, vp.Id, ct))!;
@@ -131,7 +131,7 @@ public class VisibilityParityTests(PostgresDatabase db) : IClassFixture<Postgres
         await using var ctx = BplDocsDbContext.Create(db.ConnectionString);
         var s = new Seed(ctx); await s.BaseAsync(ct);
         var vp = await s.UserAsync("vp3", s.VpRole, null, ct: ct);
-        var d = await s.DocumentAsync("facts", Guid.NewGuid(), s.Finance, ct, (PrincipalKind.User, vp.Id, AccessEffect.Exclude));
+        var d = await s.DocumentAsync("facts", vp.Id, s.Finance, ct, (PrincipalKind.User, vp.Id, AccessEffect.Exclude));
         var actor = (await ActorLoader.LoadAsync(ctx, vp.Id, ct))!;
 
         var facts = await ctx.LoadFactsAsync(d.Id, ct);

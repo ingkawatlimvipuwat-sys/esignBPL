@@ -50,5 +50,6 @@ public sealed class IdempotencyRecord
     public string Key { get; init; } = "";
     public string RequestHash { get; init; } = "";
     public Guid? ResultDocumentId { get; set; }
+    public Guid? ResultVersionId { get; set; }
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.UtcNow;
 }

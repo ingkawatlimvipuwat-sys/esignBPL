@@ -32,6 +32,10 @@ internal static class ModelConfiguration
             e.HasMany(x => x.Versions).WithOne().HasForeignKey(v => v.DocumentId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(x => x.AccessEntries).WithOne().HasForeignKey(a => a.DocumentId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => x.DepartmentId);
+            e.HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DocumentType>().WithMany().HasForeignKey(x => x.TypeId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.CreatorId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<DocumentVersion>(e =>
         {
@@ -43,6 +47,7 @@ internal static class ModelConfiguration
         b.Entity<DocumentPageText>(e =>
         {
             e.HasKey(x => new { x.FileId, x.Page });
+            e.HasOne<FileArtifact>().WithMany().HasForeignKey(x => x.FileId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => x.Text).HasMethod("gin").HasOperators("gin_trgm_ops");
         });
         b.Entity<AccessEntry>(e => { e.HasKey(x => x.Id); e.Ignore(x => x.IsActive);

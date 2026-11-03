@@ -251,8 +251,14 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_documents");
 
+                    b.HasIndex("CreatorId")
+                        .HasDatabaseName("ix_documents_creator_id");
+
                     b.HasIndex("DepartmentId")
                         .HasDatabaseName("ix_documents_department_id");
+
+                    b.HasIndex("OwnerId")
+                        .HasDatabaseName("ix_documents_owner_id");
 
                     b.HasIndex("Reference")
                         .IsUnique()
@@ -263,6 +269,9 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
 
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Title"), "gin");
                     NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Title"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex("TypeId")
+                        .HasDatabaseName("ix_documents_type_id");
 
                     b.ToTable("documents", (string)null);
                 });
@@ -744,6 +753,10 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("result_document_id");
 
+                    b.Property<Guid?>("ResultVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("result_version_id");
+
                     b.HasKey("UserId", "Key")
                         .HasName("pk_idempotency_records");
 
@@ -776,6 +789,37 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_access_entries_documents_document_id");
                 });
 
+            modelBuilder.Entity("BplDocs.Domain.Documents.Document", b =>
+                {
+                    b.HasOne("BplDocs.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_documents_users_creator_id");
+
+                    b.HasOne("BplDocs.Domain.Organization.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_documents_departments_department_id");
+
+                    b.HasOne("BplDocs.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_documents_users_owner_id");
+
+                    b.HasOne("BplDocs.Domain.Documents.DocumentType", null)
+                        .WithMany()
+                        .HasForeignKey("TypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_documents_document_types_type_id");
+                });
+
             modelBuilder.Entity("BplDocs.Domain.Documents.DocumentVersion", b =>
                 {
                     b.HasOne("BplDocs.Domain.Documents.Document", null)
@@ -794,6 +838,16 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_file_artifacts_document_versions_version_id");
+                });
+
+            modelBuilder.Entity("BplDocs.Infrastructure.Persistence.DocumentPageText", b =>
+                {
+                    b.HasOne("BplDocs.Domain.Documents.FileArtifact", null)
+                        .WithMany()
+                        .HasForeignKey("FileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_document_page_texts_file_artifacts_file_id");
                 });
 
             modelBuilder.Entity("BplDocs.Domain.Documents.Document", b =>

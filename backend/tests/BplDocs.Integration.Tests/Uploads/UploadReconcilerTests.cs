@@ -20,6 +20,9 @@ public class UploadReconcilerTests(PostgresDatabase db) : IClassFixture<Postgres
         await using var ctx = BplDocsDbContext.Create(db.ConnectionString);
         var orphanKey = StorageKeys.Final(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), ".pdf");
         await store.WriteNewAsync(orphanKey, new MemoryStream([1, 2, 3]), ct);
+        File.SetLastWriteTimeUtc(Path.Combine(_root, orphanKey), DateTime.UtcNow.AddHours(-1));
+        var freshOrphan = StorageKeys.Final(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), ".pdf");
+        await store.WriteNewAsync(freshOrphan, new MemoryStream([4]), ct);   // within the grace period: may be an in-flight upload
         var oldQ = StorageKeys.Quarantine(Guid.NewGuid());
         await store.WriteNewAsync(oldQ, new MemoryStream([9]), ct);
         File.SetLastWriteTimeUtc(Path.Combine(_root, oldQ), DateTime.UtcNow.AddHours(-3));
@@ -30,6 +33,7 @@ public class UploadReconcilerTests(PostgresDatabase db) : IClassFixture<Postgres
 
         report.OrphanFinalKeys.ShouldBe([orphanKey]);
         report.DeletedQuarantineKeys.ShouldBe([oldQ]);
+        report.OrphanFinalKeys.ShouldNotContain(freshOrphan);
         (await store.ExistsAsync(orphanKey, ct)).ShouldBeTrue("orphans are reported, never auto-deleted");
         (await store.ExistsAsync(oldQ, ct)).ShouldBeFalse();
         (await store.ExistsAsync(freshQ, ct)).ShouldBeTrue("young quarantine may belong to an in-flight upload");

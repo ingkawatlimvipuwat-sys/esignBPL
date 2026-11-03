@@ -11,23 +11,38 @@ public sealed record ReconcileReport(IReadOnlyList<string> OrphanFinalKeys, IRea
 /// Detects inconsistencies between DB and storage. Never deletes final objects (retention deletion is disabled, handoff section 7);
 /// only quarantine objects older than the maximum age are removed. A final object that was promoted by an upload
 /// still in flight also appears as an orphan until its transaction commits; findings are reports, not actions.
-public sealed class UploadReconciler(BplDocsDbContext ctx, IFileStore store, TimeProvider clock)
+public sealed class UploadReconciler(BplDocsDbContext ctx, IFileStore store, TimeProvider clock, TimeSpan? finalObjectGrace = null)
 {
+    /// Final objects younger than this are not reported as orphans: an upload may be between promotion and commit.
+    public static readonly TimeSpan DefaultFinalObjectGrace = TimeSpan.FromMinutes(15);
+
     public async Task<ReconcileReport> RunAsync(TimeSpan quarantineMaxAge, CancellationToken ct)
     {
+        var now = clock.GetUtcNow();
+        var grace = finalObjectGrace ?? DefaultFinalObjectGrace;
+
+        // Storage is listed BEFORE the database is read: an upload that commits in between then looks "known", never orphaned.
+        var listed = new List<string>();
+        await foreach (var key in store.ListAsync("documents", ct)) listed.Add(key);
+
         var known = await ctx.FileArtifacts.AsNoTracking().Select(f => new { f.Id, f.StorageKey, f.Status }).ToListAsync(ct);
         var knownKeys = known.Select(k => k.StorageKey).ToHashSet(StringComparer.Ordinal);
 
         var orphans = new List<string>();
-        await foreach (var key in store.ListAsync("documents", ct))
-            if (!knownKeys.Contains(key)) orphans.Add(key);
+        foreach (var key in listed.Where(k => !knownKeys.Contains(k)))
+        {
+            DateTimeOffset? modified;
+            try { modified = await store.GetLastModifiedAsync(key, ct); }
+            catch (ArgumentException) { orphans.Add(key); continue; }   // stray file that is not a key this system produced
+            if (modified is null || now - modified.Value < grace) continue;
+            orphans.Add(key);
+        }
 
         var missing = new List<Guid>();
         foreach (var f in known.Where(k => k.Status == FileStatus.Ready))
             if (!await store.ExistsAsync(f.StorageKey, ct)) missing.Add(f.Id);
 
         var deleted = new List<string>();
-        var now = clock.GetUtcNow();
         await foreach (var key in store.ListAsync("quarantine", ct))
         {
             DateTimeOffset? modified;
