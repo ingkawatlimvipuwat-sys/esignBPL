@@ -15,7 +15,7 @@ namespace BplDocs.Api.Endpoints;
 /// LoadFactsAsync + DocumentAccessPolicy and answers unknown and not-visible identically (neutral 404).
 public static class DocumentQueryEndpoints
 {
-    public const int MaxQueryLength = 200, MaxPageSize = 100, ExcerptContext = 60, ActivityLimit = 500;
+    public const int MaxQueryLength = 200, MaxPageSize = 100, MaxPage = 10_000, ActionCandidateLimit = 200, ExcerptContext = 60, ActivityLimit = 500;
     private static readonly string[] Sorts = ["documentDate_desc", "documentDate_asc", "createdAt_desc", "reference_asc"];
     // Summary keys that may be shown to any viewer of the document. Access/exclusion events are shown (in full) only to managers.
     private static readonly HashSet<string> SummaryAllowList = ["reference", "version", "sha256", "bytes", "provenance", "classification", "status", "from", "to"];
@@ -63,7 +63,8 @@ public static class DocumentQueryEndpoints
         if (!Sorts.Contains(sort)) return Problems.BadRequest("invalid_sort", "Unknown sort order.");
         var term = q.Q?.Trim();
         if (term is { Length: > MaxQueryLength }) return Problems.BadRequest("query_too_long", "Search text is too long.");
-        var page = Math.Max(1, q.Page);
+        if (q.Page is < 1 or > MaxPage) return Problems.BadRequest("invalid_page", $"Page must be between 1 and {MaxPage}.");
+        var page = q.Page;
         var pageSize = Math.Clamp(q.PageSize, 1, MaxPageSize);
 
         var docs = visible;
@@ -79,7 +80,7 @@ public static class DocumentQueryEndpoints
             if (q.OwnerId is { } owner) docs = docs.Where(d => d.OwnerId == owner);
             if (q.DateFrom is { } from) docs = docs.Where(d => d.DocumentDate >= from);
             if (q.DateTo is { } to) docs = docs.Where(d => d.DocumentDate <= to);
-            if (!string.IsNullOrWhiteSpace(q.Tag)) { var tag = q.Tag.Trim(); docs = docs.Where(d => d.Tags.Contains(tag)); }
+            if (!string.IsNullOrWhiteSpace(q.Tag)) { var tag = EscapeLike(q.Tag.Trim()); docs = docs.Where(d => d.Tags.Any(t => EF.Functions.ILike(t, tag, "\\"))); }   // case-insensitive, exact (no wildcards)
             if (!string.IsNullOrEmpty(term))
             {
                 // D-020: substring, case-insensitive match on title, reference, any tag and the page text of any file of any version.
@@ -101,7 +102,7 @@ public static class DocumentQueryEndpoints
             "reference_asc" => docs.OrderBy(d => d.Reference).ThenBy(d => d.Id),
             _ => docs.OrderBy(d => d.DocumentDate == null).ThenByDescending(d => d.DocumentDate).ThenByDescending(d => d.CreatedAt).ThenBy(d => d.Id),
         };
-        var rows = await ordered.Skip((page - 1) * pageSize).Take(pageSize).Select(d => new
+        var rows = await ordered.Skip((int)((long)(page - 1) * pageSize)).Take(pageSize).Select(d => new
         {
             d.Id, d.Reference, d.Title, d.DepartmentId, d.TypeId, d.Status, d.Classification, d.SignatureMethod, d.Provenance,
             d.DocumentDate, d.DueDate, d.CreatedAt, d.OwnerId, d.Tags,
@@ -115,7 +116,8 @@ public static class DocumentQueryEndpoints
         var items = new List<DocumentListItem>(rows.Count);
         foreach (var r in rows)
         {
-            // Excerpts are computed only for rows that survived VisibleTo, paging and filtering.
+            // Excerpts are computed only for rows that survived VisibleTo, paging and filtering. This is one small query per
+            // returned row, so the cost is bounded by MaxPageSize (100); batching is a possible later optimisation.
             var excerpt = pattern is null ? null : await ExcerptAsync(db, r.Id, pattern, term!, ct);
             var dept = depts[r.DepartmentId]; var type = types[r.TypeId];
             items.Add(new DocumentListItem(r.Id, r.Reference, r.Title, r.DepartmentId, dept.NameEn, dept.NameTh, r.TypeId, type.NameEn, type.NameTh,
@@ -183,16 +185,20 @@ public static class DocumentQueryEndpoints
         var names = await db.Users.AsNoTracking().Where(u => actorIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
         return rows.Select(r => new ActivityItem(r.OccurredAt,
             r.ActorUserId is { } a ? names.GetValueOrDefault(a) : "System", r.EventType,
-            SafeSummary(r.SummaryJson, full: canManage && (r.EventType.StartsWith("access.") || r.EventType.StartsWith("exclusion"))))).ToList();
+            SafeSummary(r.SummaryJson, full: canManage && (r.EventType.StartsWith("access.") || r.EventType.StartsWith("exclusion")), canManage))).ToList();
     }
 
-    private static JsonElement SafeSummary(string json, bool full)
+    private static JsonElement SafeSummary(string json, bool full, bool canManage)
     {
         using var doc = JsonDocument.Parse(json);
         if (full || doc.RootElement.ValueKind != JsonValueKind.Object) return doc.RootElement.Clone();
         var kept = new Dictionary<string, JsonElement>();
         foreach (var p in doc.RootElement.EnumerateObject())
-            if (SummaryAllowList.Contains(p.Name)) kept[p.Name] = p.Value.Clone();
+            {
+            // Owner changes are shown only to users who can manage access; null values (no change) are dropped.
+            var allowed = SummaryAllowList.Contains(p.Name) || (canManage && p.Name is "ownerFrom" or "ownerTo");
+            if (allowed && p.Value.ValueKind != JsonValueKind.Null) kept[p.Name] = p.Value.Clone();
+        }
         return JsonSerializer.SerializeToElement(kept);
     }
 
@@ -200,27 +206,31 @@ public static class DocumentQueryEndpoints
 
     /// Documents the actor may see AND manage (CanConfirmRegistration == CanManageAccess). SQL narrows by scope; for an MD
     /// (whose visibility ignores exclusions) every candidate is confirmed with the central policy.
-    private static async Task<List<Guid>> ManageableAsync(BplDocsDbContext db, Actor actor, IQueryable<Document> candidates, CancellationToken ct)
+    private static async Task<(List<Guid> Ids, bool Truncated)> ManageableAsync(BplDocsDbContext db, Actor actor, IQueryable<Document> candidates, CancellationToken ct)
     {
         var records = actor.Has(Capability.RecordsAdministration);
         var adminDepts = actor.AdminDepartmentIds.ToList();
-        var ids = await candidates.VisibleTo(actor).Where(d => records || adminDepts.Contains(d.DepartmentId)).Select(d => d.Id).Take(200).ToListAsync(ct);
-        if (!actor.Has(Capability.ViewAllNoExclusions)) return ids;
+        // Oldest first, so the longest-waiting items are never the ones dropped; one extra row detects truncation.
+        var ids = await candidates.VisibleTo(actor).Where(d => records || adminDepts.Contains(d.DepartmentId))
+            .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id).Select(d => d.Id).Take(ActionCandidateLimit + 1).ToListAsync(ct);
+        var truncated = ids.Count > ActionCandidateLimit;
+        if (truncated) ids.RemoveAt(ids.Count - 1);
+        if (!actor.Has(Capability.ViewAllNoExclusions)) return (ids, truncated);
         var ok = new List<Guid>();
         foreach (var id in ids)
             if (await db.LoadFactsAsync(id, ct) is { } f && DocumentAccessPolicy.CanConfirmRegistration(actor, f)) ok.Add(id);
-        return ok;
+        return (ok, truncated);
     }
 
     private static async Task<ActionsResponse> ActionsAsync(BplDocsDbContext db, Actor actor, CancellationToken ct)
     {
         var items = new List<ActionItem>();
-        var draftIds = await ManageableAsync(db, actor, db.Documents.AsNoTracking().Where(d => d.Status == DocumentStatus.Draft), ct);
+        var (draftIds, draftsTruncated) = await ManageableAsync(db, actor, db.Documents.AsNoTracking().Where(d => d.Status == DocumentStatus.Draft), ct);
         var drafts = await db.Documents.AsNoTracking().Where(d => draftIds.Contains(d.Id)).OrderBy(d => d.CreatedAt).Select(d => new { d.Id, d.Reference, d.Title, d.CreatedAt }).ToListAsync(ct);
         items.AddRange(drafts.Select(d => new ActionItem("confirm_registration", d.Id, d.Reference, d.Title, d.CreatedAt, null, null, null, null)));
 
         var pending = db.ExclusionRequests.AsNoTracking().Where(r => r.Status == ExclusionRequestStatus.Pending);
-        var docIds = await ManageableAsync(db, actor, db.Documents.AsNoTracking().Where(d => pending.Any(r => r.DocumentId == d.Id)), ct);
+        var (docIds, requestsTruncated) = await ManageableAsync(db, actor, db.Documents.AsNoTracking().Where(d => pending.Any(r => r.DocumentId == d.Id)), ct);
         var requests = await pending.Where(r => docIds.Contains(r.DocumentId)).OrderBy(r => r.RequestedAt).ToListAsync(ct);
         if (requests.Count > 0)
         {
@@ -230,6 +240,6 @@ public static class DocumentQueryEndpoints
             items.AddRange(requests.Select(r => new ActionItem("exclusion_request", r.DocumentId, docs[r.DocumentId].Reference, docs[r.DocumentId].Title,
                 r.RequestedAt, r.Id, r.Reason, names.GetValueOrDefault(r.RequestedBy), names.GetValueOrDefault(r.TargetUserId))));
         }
-        return new ActionsResponse(items);
+        return new ActionsResponse(items, draftsTruncated || requestsTruncated);
     }
 }

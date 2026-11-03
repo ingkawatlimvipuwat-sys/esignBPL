@@ -10,6 +10,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly PostgresDatabase _db = new();
     public string StorageRoot { get; } = Path.Combine(Path.GetTempPath(), "bpldocs-api-" + Guid.NewGuid().ToString("N"));
     public string ConnectionString => _db.ConnectionString;
+    /// Overrides Uploads:MaxBytes (tests of size limits).
+    public long? MaxUploadBytes { get; init; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -19,6 +21,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("ConnectionStrings:Main", _db.ConnectionString);
         builder.UseSetting("Storage:Root", StorageRoot);
         builder.UseSetting("Seed:Synthetic", "true");
+        if (MaxUploadBytes is { } max) builder.UseSetting("Uploads:MaxBytes", max.ToString());
     }
 
     public async ValueTask InitializeAsync() => await _db.InitializeAsync();

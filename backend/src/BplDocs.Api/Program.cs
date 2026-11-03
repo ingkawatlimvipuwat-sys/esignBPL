@@ -5,6 +5,8 @@ using BplDocs.Infrastructure.Seeding;
 using BplDocs.Infrastructure.Storage;
 using BplDocs.Infrastructure.Uploads;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -21,8 +23,8 @@ builder.Services.AddScoped<UploadService>();
 builder.Services.AddScoped<CurrentActor>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddProblemDetails();
-// Enums travel as strings in JSON requests and responses.
-builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
+// Enums travel as defined names only (integers are rejected) in JSON requests and responses.
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(allowIntegerValues: false)));
 // D-019: uploads are buffered in memory; multipart bodies are limited to the PDF limit plus 1 MB of framing and metadata.
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o =>
     o.MultipartBodyLengthLimit = builder.Configuration.GetValue("Uploads:MaxBytes", 25L * 1024 * 1024) + 1024 * 1024);
@@ -35,7 +37,21 @@ using (var scope = app.Services.CreateScope())
     if (app.Environment.IsDevelopment()) await db.Database.MigrateAsync();
     if (app.Configuration.GetValue<bool>("Seed:Synthetic") && app.Environment.IsDevelopment()) await SyntheticData.EnsureAsync(db, CancellationToken.None);
 }
-app.UseExceptionHandler();
+// Client errors raised while binding (malformed JSON, undefined enum names, oversized bodies) keep their 4xx status;
+// everything else is a generic 500 without details.
+app.UseExceptionHandler(new ExceptionHandlerOptions
+{
+    ExceptionHandler = async ctx =>
+    {
+        var ex = ctx.Features.Get<IExceptionHandlerFeature>()?.Error;
+        var status = ex is BadHttpRequestException b ? b.StatusCode : StatusCodes.Status500InternalServerError;
+        ctx.Response.StatusCode = status;
+        var problem = Results.Problem(statusCode: status,
+            type: status == 413 ? "payload_too_large" : status < 500 ? "bad_request" : "server_error",
+            title: status < 500 ? "The request could not be processed." : "An unexpected error occurred.");
+        await problem.ExecuteAsync(ctx);
+    },
+});
 app.Use(async (ctx, next) =>
 {
     if (ctx.Request.Path.StartsWithSegments("/api"))

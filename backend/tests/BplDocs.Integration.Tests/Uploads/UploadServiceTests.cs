@@ -261,6 +261,19 @@ public class UploadServiceTests(PostgresDatabase db) : IClassFixture<PostgresDat
     }
 
     [Fact]
+    public async Task Undefined_enum_values_are_rejected_as_invalid_metadata()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (ctx, s, svc, uid) = await SetupAsync(ct);
+        async Task<string?> FieldOf(RegisterCommand c) => (await svc.RegisterAsync(uid, c, "c", ct)).Field;
+        var ok = Cmd(s.Finance, s.MemoType, TestPdfs.WithText("enum"), "enum");
+        (await FieldOf(ok with { Classification = (Classification)99 })).ShouldBe("classification");
+        (await FieldOf(ok with { SignatureMethod = (SignatureMethod)99 })).ShouldBe("signature_method");
+        (await FieldOf(ok with { Provenance = (Provenance)99 })).ShouldBe("provenance");
+        (await ListAsync("documents", ct)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Limits_and_unknown_references_are_rejected()
     {
         var ct = TestContext.Current.CancellationToken;

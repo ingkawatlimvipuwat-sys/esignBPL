@@ -19,7 +19,7 @@ public static class DocumentCommandEndpoints
 {
     private static readonly JsonSerializerOptions MetadataJson = new(JsonSerializerDefaults.Web)
     {
-        Converters = { new JsonStringEnumConverter() },
+        Converters = { new JsonStringEnumConverter(allowIntegerValues: false) },
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     };
 
@@ -39,6 +39,7 @@ public static class DocumentCommandEndpoints
         var upload = form.Form!.Files.GetFile("file");
         if (upload is null || upload.Length == 0) return Problems.BadRequest("file_required", "A PDF file is required in the 'file' part.");
         if (form.Form.Files.Count != 1) return Problems.BadRequest("single_file_required", "Exactly one file is accepted.");
+        if (upload.Length > MaxBytes(cfg)) return TooLarge();
         if (!form.Form.TryGetValue("metadata", out var raw) || raw.Count != 1) return Problems.BadRequest("metadata_required", "The 'metadata' part is required.");
         RegisterDocumentRequest? req;
         try { req = JsonSerializer.Deserialize<RegisterDocumentRequest>(raw[0]!, MetadataJson); }
@@ -53,8 +54,11 @@ public static class DocumentCommandEndpoints
         var actor = c.Actor();
         if (!DocumentAccessPolicy.CanRegisterIn(actor, req.DepartmentId)) return Problems.Forbidden("forbidden_department");
 
-        if (req.Classification is null) errors.Add(("classification", "required"));
-        if (req.SignatureMethod is null) errors.Add(("signatureMethod", "required"));
+        if (req.Classification is not { } cls) errors.Add(("classification", "required"));
+        else if (!Enum.IsDefined(cls)) errors.Add(("classification", "invalid"));
+        if (req.SignatureMethod is not { } sig) errors.Add(("signatureMethod", "required"));
+        else if (!Enum.IsDefined(sig)) errors.Add(("signatureMethod", "invalid"));
+        if (req.Provenance is { } prov && !Enum.IsDefined(prov)) errors.Add(("provenance", "invalid"));
         // Never silently unknown: a missing date must be declared unknown explicitly, and a given date cannot also be unknown.
         if (req.DocumentDate is null && !req.DocumentDateUnknown) errors.Add(("documentDate", "required_or_unknown"));
         if (req.DocumentDate is not null && req.DocumentDateUnknown) errors.Add(("documentDateUnknown", "conflicts_with_date"));
@@ -91,6 +95,7 @@ public static class DocumentCommandEndpoints
         var upload = form.Form!.Files.GetFile("file");
         if (upload is null || upload.Length == 0) return Problems.BadRequest("file_required", "A PDF file is required in the 'file' part.");
         if (form.Form.Files.Count != 1) return Problems.BadRequest("single_file_required", "Exactly one file is accepted.");
+        if (upload.Length > MaxBytes(cfg)) return TooLarge();
 
         var result = await uploads.AddVersionAsync(actor.UserId, id, key.Value!, upload.FileName, await ReadAllAsync(upload, ct), c.CorrelationId(), ct);
         if (result.Outcome is UploadOutcome.Created or UploadOutcome.Replayed)
@@ -126,11 +131,14 @@ public static class DocumentCommandEndpoints
         // Optimistic concurrency: the caller's token is compared against the row's xmin when the UPDATE runs.
         db.Entry(doc).Property(d => d.Version).OriginalValue = req.ExpectedVersion;
         var before = new { classification = doc.Classification.ToString(), ownerId = doc.OwnerId };
+        var ownerChanged = newOwner is { } no && no != doc.OwnerId;
         doc.Status = DocumentStatus.Registered;
         doc.Classification = classification;
         if (newOwner is { } o) doc.OwnerId = o;
         AuditWriter.Record(db, actor.UserId, "document.confirmed", id, c.CorrelationId(),
-            new { reference = doc.Reference, status = "Registered", from = before.classification, to = classification.ToString() },
+            ownerChanged
+                ? new { reference = doc.Reference, status = "Registered", from = before.classification, to = classification.ToString(), ownerFrom = (Guid?)before.ownerId, ownerTo = newOwner }
+                : new { reference = doc.Reference, status = "Registered", from = before.classification, to = classification.ToString(), ownerFrom = (Guid?)null, ownerTo = (Guid?)null },
             "DocumentRegistrationConfirmed");
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Problems.Conflict("concurrency", "The document was changed by someone else. Reload and try again."); }
@@ -150,13 +158,15 @@ public static class DocumentCommandEndpoints
     private static async Task<(IFormCollection? Form, IResult? Error)> ReadFormAsync(HttpContext c, IConfiguration cfg, CancellationToken ct)
     {
         if (!c.Request.HasFormContentType) return (null, Problems.BadRequest("multipart_required", "A multipart/form-data body is required."));
-        var max = cfg.GetValue("Uploads:MaxBytes", 25L * 1024 * 1024);
+        var max = MaxBytes(cfg);
         var limit = c.Features.Get<IHttpMaxRequestBodySizeFeature>();
         if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = max + 1024 * 1024;   // file plus metadata and multipart framing
         try { return (await c.Request.ReadFormAsync(ct), null); }
+        catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge) { return (null, TooLarge()); }
+        catch (InvalidDataException ex) when (ex.Message.Contains("limit", StringComparison.OrdinalIgnoreCase)) { return (null, TooLarge()); }
         catch (Exception ex) when (ex is InvalidDataException or BadHttpRequestException or IOException)
         {
-            return (null, Problems.BadRequest("malformed_multipart", "The multipart body is malformed or too large."));
+            return (null, Problems.BadRequest("malformed_multipart", "The multipart body is malformed."));
         }
     }
 
@@ -168,6 +178,10 @@ public static class DocumentCommandEndpoints
         await s.CopyToAsync(ms, ct);
         return ms.ToArray();
     }
+
+    private static long MaxBytes(IConfiguration cfg) => cfg.GetValue("Uploads:MaxBytes", 25L * 1024 * 1024);
+
+    private static IResult TooLarge() => Results.Problem(statusCode: 413, type: "payload_too_large", title: "The upload is too large.");
 
     private static IResult MapFailure(UploadResult r) => (r.Outcome, r.Reason) switch
     {

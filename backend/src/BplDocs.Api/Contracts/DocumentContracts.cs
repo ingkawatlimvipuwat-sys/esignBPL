@@ -43,4 +43,5 @@ public sealed record ActivityItem(DateTimeOffset OccurredAt, string? ActorDispla
 /// Kind: "confirm_registration" (draft awaiting confirmation) or "exclusion_request" (pending request on a managed document).
 public sealed record ActionItem(string Kind, Guid DocumentId, string Reference, string Title, DateTimeOffset CreatedAt,
     Guid? RequestId, string? Reason, string? RequestedByDisplayName, string? TargetUserDisplayName);
-public sealed record ActionsResponse(List<ActionItem> Items);
+/// Truncated: more candidates exist than were returned (oldest are returned first).
+public sealed record ActionsResponse(List<ActionItem> Items, bool Truncated);

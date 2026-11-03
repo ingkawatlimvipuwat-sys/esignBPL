@@ -184,6 +184,10 @@ public sealed class UploadService(BplDocsDbContext ctx, IFileStore store, IMalwa
             if (tag.Length is < 1 or > MaxTagLength || HasControl(tag)) return (cmd, "tags");
             if (!tags.Contains(tag, StringComparer.OrdinalIgnoreCase)) tags.Add(tag);
         }
+        // Defence in depth: the API rejects these earlier; any other caller must not persist undefined enum values.
+        if (!Enum.IsDefined(cmd.Classification)) return (cmd, "classification");
+        if (!Enum.IsDefined(cmd.SignatureMethod)) return (cmd, "signature_method");
+        if (!Enum.IsDefined(cmd.Provenance)) return (cmd, "provenance");
         var filename = CleanFilename(cmd.OriginalFilename);
         if (filename is null) return (cmd, "filename");
         if (!await ctx.Departments.AnyAsync(x => x.Id == cmd.DepartmentId, ct)) return (cmd, "department_id");

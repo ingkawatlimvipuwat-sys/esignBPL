@@ -183,6 +183,74 @@ public class DocumentApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         (await creator.SendAsync(ok, Ct)).StatusCode.ShouldBe(HttpStatusCode.Created);
     }
 
+    [Theory]
+    [InlineData("classification", 2)]
+    [InlineData("classification", 99)]
+    [InlineData("classification", "99")]
+    [InlineData("classification", "Nonsense")]
+    [InlineData("signatureMethod", 1)]
+    [InlineData("signatureMethod", "Nonsense")]
+    [InlineData("provenance", 1)]
+    [InlineData("provenance", "Nonsense")]
+    public async Task Integer_or_undefined_enum_values_in_metadata_are_rejected(string field, object value)
+    {
+        var creator = await api.ClientAsAsync("creator");
+        var (fin, _, memo) = await LookupsAsync(creator);
+        var meta = JsonSerializer.SerializeToNode(Metadata(fin, memo, "enum test"))!.AsObject();
+        meta[field] = JsonSerializer.SerializeToNode(value);
+        using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/documents") { Content = Form(TestPdfs.WithText("x"), meta) };
+        req.Headers.Add("Idempotency-Key", "enum-" + Guid.NewGuid().ToString("N"));
+        var status = (await creator.SendAsync(req, Ct)).StatusCode;
+        (status is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity).ShouldBeTrue(status.ToString());
+    }
+
+    [Fact]
+    public async Task Integer_classification_on_confirm_is_rejected()
+    {
+        var admin = await api.ClientAsAsync("fin-admin");
+        var r = await admin.PostAsJsonAsync($"/api/v1/documents/{Guid.NewGuid()}/confirm", new { classification = 2, expectedVersion = 0 }, Ct);
+        (r.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity).ShouldBeTrue(r.StatusCode.ToString());
+    }
+
+    [Fact]
+    public async Task Owner_change_is_audited_for_managers_only()
+    {
+        var creator = await api.ClientAsAsync("creator");
+        var (fin, _, memo) = await LookupsAsync(creator);
+        var created = await RegisterOkAsync(creator, fin, memo, TestPdfs.WithText("own"), "Owner change");
+        var admin = await api.ClientAsAsync("fin-admin");
+        var detail = await admin.GetFromJsonAsync<DetailVersion>($"/api/v1/documents/{created.Id}", Ct);
+        var newOwner = await UserIdAsync("employee");
+        (await admin.PostAsJsonAsync($"/api/v1/documents/{created.Id}/confirm", new { classification = "Confidential", ownerId = newOwner, expectedVersion = detail!.ConcurrencyToken }, Ct)).EnsureSuccessStatusCode();
+
+        await using (var db = BplDocsDbContext.Create(api.ConnectionString))
+        {
+            var summary = (await db.AuditEvents.SingleAsync(e => e.DocumentId == created.Id && e.EventType == "document.confirmed", Ct)).SummaryJson;
+            summary.ShouldContain("ownerFrom");
+            summary.ShouldContain(newOwner.ToString());
+        }
+        JsonElement Confirmed(JsonElement a) => a.EnumerateArray().First(e => e.GetProperty("eventType").GetString() == "document.confirmed").GetProperty("summary");
+        Confirmed(await admin.GetFromJsonAsync<JsonElement>($"/api/v1/documents/{created.Id}/activity", Ct)).TryGetProperty("ownerTo", out _).ShouldBeTrue();
+        Confirmed(await creator.GetFromJsonAsync<JsonElement>($"/api/v1/documents/{created.Id}/activity", Ct)).TryGetProperty("ownerTo", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Oversized_bodies_and_files_get_413()
+    {
+        await using var small = new ApiFactory { MaxUploadBytes = 1024 };
+        await small.InitializeAsync();
+        var ct = Ct;
+        var c = await small.ClientAsAsync("creator");
+        var (fin, _, memo) = await LookupsAsync(c);
+        // body far above the multipart limit
+        var huge = await RegisterAsync(c, fin, memo, new byte[2 * 1024 * 1024], "big-1");
+        huge.StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+        (await huge.Content.ReadAsStringAsync(ct)).ShouldContain("payload_too_large");
+        // file above MaxBytes but body within the framing allowance
+        var over = await RegisterAsync(c, fin, memo, new byte[4096], "big-2");
+        over.StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+    }
+
     [Fact]
     public async Task Dept_admin_confirms_draft_with_concurrency_check()
     {
@@ -302,6 +370,7 @@ public class DocumentApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         var admin = await api.ClientAsAsync("fin-admin");
         var actions = await admin.GetFromJsonAsync<JsonElement>("/api/v1/my/actions", Ct);
         actions.GetProperty("items").EnumerateArray().ShouldContain(a => a.GetProperty("kind").GetString() == "confirm_registration" && a.GetProperty("documentId").GetGuid() == created.Id);
+        actions.GetProperty("truncated").GetBoolean().ShouldBeFalse();
         var other = await (await api.ClientAsAsync("legal-employee")).GetFromJsonAsync<JsonElement>("/api/v1/my/actions", Ct);
         other.GetProperty("items").GetArrayLength().ShouldBe(0);
         var legalAdminless = await (await api.ClientAsAsync("creator")).GetFromJsonAsync<JsonElement>("/api/v1/my/actions", Ct);

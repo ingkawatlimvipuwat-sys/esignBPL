@@ -34,6 +34,9 @@ public class SearchApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         (await creator.GetFromJsonAsync<Page>("/api/v1/documents?q=" + created.Reference.ToLowerInvariant(), Ct))!.Items.ShouldContain(i => i.Id == created.Id);
         (await creator.GetFromJsonAsync<Page>("/api/v1/documents?q=marsupial", Ct))!.Items.ShouldContain(i => i.Id == created.Id);
         (await creator.GetFromJsonAsync<Page>("/api/v1/documents?tag=Marsupial-Tag", Ct))!.Items.ShouldContain(i => i.Id == created.Id);
+        (await creator.GetFromJsonAsync<Page>("/api/v1/documents?tag=marsupial-tag", Ct))!.Items.ShouldContain(i => i.Id == created.Id);   // case-insensitive exact
+        (await creator.GetFromJsonAsync<Page>("/api/v1/documents?tag=marsupial", Ct))!.Total.ShouldBe(0);                                 // exact, not substring
+        (await creator.GetFromJsonAsync<Page>("/api/v1/documents?tag=" + Uri.EscapeDataString("marsupial-%"), Ct))!.Total.ShouldBe(0);   // no wildcards
     }
 
     [Fact]
@@ -103,6 +106,13 @@ public class SearchApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         // out-of-range page size is clamped, unknown sort is rejected
         (await creator.GetFromJsonAsync<Page>($"/api/v1/documents?tag={tag}&pageSize=1000", Ct))!.PageSize.ShouldBe(100);
         (await creator.GetAsync("/api/v1/documents?sort=title_desc", Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        foreach (var bad in new[] { "0", "-1", "10001", "2147483647" })
+        {
+            var r = await creator.GetAsync($"/api/v1/documents?page={bad}", Ct);
+            r.StatusCode.ShouldBe(HttpStatusCode.BadRequest, bad);
+            (await r.Content.ReadAsStringAsync(Ct)).ShouldContain("invalid_page");
+        }
+        (await creator.GetAsync("/api/v1/my/requests?page=2147483647", Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
     [Fact]
