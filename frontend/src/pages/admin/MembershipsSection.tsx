@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ApiError } from '../../api/client'
 import { useAdminDepartments, useAdminMemberships, useAdminRoles, useAddMembership, useRemoveMembership } from '../../api/adminHooks'
 import { useLookups } from '../../api/hooks'
 import type { AdminMembership, Me, Principal } from '../../api/types'
@@ -31,13 +32,13 @@ export function MembershipsSection({ me, records }: { me: Me; records: boolean }
     const r = roles.data?.find((x) => x.id === m.roleId)
     return r ? (th ? r.nameTh : r.nameEn) : m.roleKey
   }
+  const firstDept = !records && departments.length === 1 ? departments[0].id : ''
   const chosenRoleId = records ? roleId : role?.id ?? ''
   function submit(e: FormEvent) {
     e.preventDefault()
     if (!user || !chosenRoleId) return
-    add.mutate({ userId: user.id, roleId: chosenRoleId, departmentId: departmentId || null }, { onSuccess: () => { setRoleId(''); setRole(null) } })
+    add.mutate({ userId: user.id, roleId: chosenRoleId, departmentId: departmentId || firstDept || null }, { onSuccess: () => { setRoleId(''); setRole(null) } })
   }
-  const firstDept = !records && departments.length === 1 ? departments[0].id : ''
   return (
     <section aria-labelledby="mem-h">
       <h2 id="mem-h">{t('admin.memberships.title')}</h2>
@@ -45,7 +46,7 @@ export function MembershipsSection({ me, records }: { me: Me; records: boolean }
       <PrincipalPicker label={t('admin.memberships.searchUser')} kinds={['User']} value={user} onChange={(u) => { setUser(u); add.reset(); remove.reset() }} />
       {user && (
         <>
-          {remove.isError && <div className="banner banner-error" role="alert">{errorMessage(t, remove.error, 'admin.errors')}</div>}
+          {remove.isError && <div className="banner banner-error" role="alert">{!records && remove.error instanceof ApiError && remove.error.status === 403 ? t('admin.memberships.deptRoleOnly') : errorMessage(t, remove.error, 'admin.errors')}</div>}
           {list.isPending ? <p role="status">{t('common.loading')}</p> : list.isError ? <div className="banner banner-error" role="alert">{t('common.error')}</div>
             : list.data.length === 0 ? <p className="muted">{t('admin.memberships.none', { name: user.displayName })}</p> : (
               <div className="panel table-wrap">
@@ -82,7 +83,7 @@ export function MembershipsSection({ me, records }: { me: Me; records: boolean }
                   {(roles.data ?? []).filter((r) => r.isEnabled).map((r) => <option key={r.id} value={r.id}>{th ? r.nameTh : r.nameEn}{r.isRestricted ? ` · ${t('admin.roles.restricted')}` : ''}</option>)}
                 </select></div>
             ) : (
-              <PrincipalPicker label={t('admin.memberships.roleSearch')} kinds={['Role']} value={role} onChange={setRole} />
+              <><PrincipalPicker label={t('admin.memberships.roleSearch')} kinds={['Role']} value={role} onChange={setRole} /><p className="muted">{t('admin.memberships.deptRoleOnly')}</p></>
             )}
             <div className="field"><label htmlFor="mem-dept">{t('admin.memberships.department')}</label>
               <select id="mem-dept" value={departmentId || firstDept} required={!records} onChange={(e) => setDepartmentId(e.target.value)}>
@@ -90,7 +91,7 @@ export function MembershipsSection({ me, records }: { me: Me; records: boolean }
                 {!records && <option value="">{t('form.choose')}</option>}
                 {departments.map((d) => <option key={d.id} value={d.id}>{th ? d.nameTh : d.nameEn}</option>)}
               </select></div>
-            {add.isError && <div className="banner banner-error" role="alert">{errorMessage(t, add.error, 'admin.errors')}</div>}
+            {add.isError && <div className="banner banner-error" role="alert">{!records && add.error instanceof ApiError && add.error.status === 403 ? t('admin.memberships.deptRoleOnly') : errorMessage(t, add.error, 'admin.errors')}</div>}
             {add.isSuccess && <div className="banner" role="status">{t('admin.memberships.added')}</div>}
             <div className="form-actions"><button type="submit" className="btn btn-primary" disabled={add.isPending || !chosenRoleId}>{t('admin.memberships.addSubmit')}</button></div>
           </form>

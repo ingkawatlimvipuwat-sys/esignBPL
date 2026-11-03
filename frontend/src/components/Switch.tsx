@@ -1,9 +1,13 @@
-/** Accessible switch (role=switch). The visible text names it; a 44px target wraps the track. */
-export function Switch({ checked, onChange, label, disabled, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean; hint?: string }) {
+import { useId } from 'react'
+
+/** Accessible switch (role=switch). aria-label names it, the visible hint describes it; a 44px target wraps the track. Pass `pending` while saving. */
+export function Switch({ checked, onChange, label, disabled, pending, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean; pending?: boolean; hint?: string }) {
+  const hintId = useId()
   return (
-    <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} className="switch" data-on={checked} onClick={() => onChange(!checked)}>
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} aria-describedby={hint ? hintId : undefined} aria-busy={pending || undefined}
+      disabled={disabled || pending} className="switch" data-on={checked} onClick={() => onChange(!checked)}>
       <span className="switch-track" aria-hidden="true"><span className="switch-knob" /></span>
-      {hint && <span className="switch-hint">{hint}</span>}
+      {hint && <span id={hintId} className="switch-hint">{hint}</span>}
     </button>
   )
 }

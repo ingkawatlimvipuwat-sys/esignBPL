@@ -254,3 +254,6 @@ code { font-family: var(--font-num); font-size: 12px; background: var(--bpl-snow
   .tab { flex: none; }
   .entry .btn { width: auto; }
 }
+
+.admin-panel p { margin: 0; }
+.admin-panel h2 { margin: 0; }

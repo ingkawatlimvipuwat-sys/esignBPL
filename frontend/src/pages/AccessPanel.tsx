@@ -261,6 +261,7 @@ export function AccessPanel({ documentId, permissions }: { documentId: string; p
         <>
           <h3>{manager ? t('access.requestsManage') : t('access.requestsMine')}</h3>
           {requests.isPending ? <p role="status">{t('common.loading')}</p>
+            : requests.isError ? <div className="banner banner-error" role="alert">{t('access.requestsFailed')}</div>
             : list.length === 0 ? <p className="muted">{t('access.noRequests')}</p>
               : <ul className="plain entries">{list.map((r) => <RequestRow key={r.id} r={r} canDecide={manager} documentId={documentId} />)}</ul>}
         </>

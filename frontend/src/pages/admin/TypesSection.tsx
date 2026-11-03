@@ -23,10 +23,10 @@ function TypeRow({ x, onError }: { x: AdminDocumentType; onError: (e: unknown) =
     <>
       <tr>
         <td><strong>{name}</strong><div className="muted num">{x.key}</div></td>
-        <td><Switch checked={x.electronicSigningEligible} onChange={(v) => toggle({ electronicSigningEligible: v })} label={t('admin.types.esignFor', { name })} hint={t('admin.types.fromStage3')} /></td>
-        <td><Switch checked={x.storedSignatureAllowed} onChange={(v) => toggle({ storedSignatureAllowed: v })} label={t('admin.types.storedFor', { name })} hint={t('admin.types.fromStage3')} /></td>
+        <td><Switch pending={update.isPending} checked={x.electronicSigningEligible} onChange={(v) => toggle({ electronicSigningEligible: v })} label={t('admin.types.esignFor', { name })} hint={t('admin.types.fromStage3')} /></td>
+        <td><Switch pending={update.isPending} checked={x.storedSignatureAllowed} onChange={(v) => toggle({ storedSignatureAllowed: v })} label={t('admin.types.storedFor', { name })} hint={t('admin.types.fromStage3')} /></td>
         <td>{t(`classification.${x.defaultClassification}`)}</td>
-        <td><Switch checked={x.isActive} onChange={(v) => toggle({ isActive: v })} label={t('admin.types.activeFor', { name })} hint={x.isActive ? t('admin.active') : t('admin.inactive')} /></td>
+        <td><Switch pending={update.isPending} checked={x.isActive} onChange={(v) => toggle({ isActive: v })} label={t('admin.types.activeFor', { name })} hint={x.isActive ? t('admin.active') : t('admin.inactive')} /></td>
         <td><button type="button" className="btn btn-secondary" aria-expanded={editing} onClick={() => { setDraft(bodyOf(x)); setEditing((v) => !v) }}>{t('admin.edit')}</button></td>
       </tr>
       {editing && (

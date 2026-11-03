@@ -18,7 +18,7 @@ function RoleRow({ r, onError }: { r: AdminRole; onError: (e: unknown) => void }
       <td>{r.capabilities.length === 0 ? <span className="muted">{t('admin.roles.noCapabilities')}</span>
         : <ul className="plain caps">{r.capabilities.map((c) => <li key={c}>{t(`capability.${c}`)}</li>)}</ul>}</td>
       <td className="num">{r.memberCount}</td>
-      <td><Switch checked={r.isEnabled} label={t('admin.roles.enabledFor', { name })} hint={r.isEnabled ? t('admin.roles.enabled') : t('admin.roles.disabled')}
+      <td><Switch pending={update.isPending} checked={r.isEnabled} label={t('admin.roles.enabledFor', { name })} hint={r.isEnabled ? t('admin.roles.enabled') : t('admin.roles.disabled')}
         onChange={(v) => update.mutate({ id: r.id, body: { nameEn: r.nameEn, nameTh: r.nameTh, isEnabled: v } }, { onError })} /></td>
     </tr>
   )
@@ -36,7 +36,7 @@ function DepartmentRow({ d, onError }: { d: AdminDepartment; onError: (e: unknow
       <tr>
         <td className="num">{d.code}</td>
         <td>{name}</td>
-        <td><Switch checked={d.isActive} label={t('admin.departments.activeFor', { name })} hint={d.isActive ? t('admin.active') : t('admin.inactive')}
+        <td><Switch pending={update.isPending} checked={d.isActive} label={t('admin.departments.activeFor', { name })} hint={d.isActive ? t('admin.active') : t('admin.inactive')}
           onChange={(v) => update.mutate({ id: d.id, body: { nameEn: d.nameEn, nameTh: d.nameTh, isActive: v } }, { onError })} /></td>
         <td><button type="button" className="btn btn-secondary" aria-expanded={editing} onClick={() => { setEn(d.nameEn); setTh(d.nameTh); setEditing((v) => !v) }}>{t('admin.edit')}</button></td>
       </tr>

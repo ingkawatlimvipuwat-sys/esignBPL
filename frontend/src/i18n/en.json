@@ -205,7 +205,8 @@
       "forbidden": "You are not allowed to do this.",
       "status404": "This item no longer exists.",
       "status422": "Check the values and try again."
-    }
+    },
+    "requestsFailed": "The list of exclusion requests could not be loaded. Try again."
   },
   "common": {
     "unknown": "Unknown",
@@ -513,7 +514,8 @@
       "add": "Add a membership for {{name}}",
       "roleSearch": "Search for a role",
       "addSubmit": "Add membership",
-      "added": "Membership added."
+      "added": "Membership added.",
+      "deptRoleOnly": "You can only assign employee roles in your department."
     },
     "users": {
       "help": "Deactivated people can no longer sign in.",

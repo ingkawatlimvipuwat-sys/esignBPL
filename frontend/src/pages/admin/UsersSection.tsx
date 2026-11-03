@@ -5,6 +5,9 @@ import { Switch } from '../../components/Switch'
 import { errorMessage } from '../../lib/errors'
 import { useDebounced } from '../../lib/hooks'
 
+/** GET /admin/users returns a bare array of at most this many rows (AdminUserEndpoints.PageSize); a full page means more may follow. */
+const USERS_PAGE_SIZE = 50
+
 export function UsersSection() {
   const { t } = useTranslation()
   const [text, setText] = useState('')
@@ -38,7 +41,7 @@ export function UsersSection() {
                           <button type="button" className="btn btn-secondary" onClick={() => setConfirmId(null)}>{t('common.cancel')}</button>
                         </span>
                       ) : (
-                        <Switch checked={u.isActive} label={t('admin.users.activeFor', { name: u.displayName })} hint={u.isActive ? t('admin.active') : t('admin.inactive')}
+                        <Switch pending={setActive.isPending} checked={u.isActive} label={t('admin.users.activeFor', { name: u.displayName })} hint={u.isActive ? t('admin.active') : t('admin.inactive')}
                           onChange={(v) => { setActive.reset(); if (v) setActive.mutate({ id: u.id, isActive: true }); else setConfirmId(u.id) }} />
                       )}
                     </td>
@@ -51,7 +54,7 @@ export function UsersSection() {
       <nav className="pager" aria-label={t('common.paging')}>
         <button type="button" className="btn btn-secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>{t('common.previous')}</button>
         <span>{t('common.page', { page })}</span>
-        <button type="button" className="btn btn-secondary" disabled={(users.data?.length ?? 0) < 50} onClick={() => setPage((p) => p + 1)}>{t('common.next')}</button>
+        <button type="button" className="btn btn-secondary" disabled={(users.data?.length ?? 0) < USERS_PAGE_SIZE} onClick={() => setPage((p) => p + 1)}>{t('common.next')}</button>
       </nav>
     </section>
   )
