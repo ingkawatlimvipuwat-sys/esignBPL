@@ -58,10 +58,31 @@ app.Use(async (ctx, next) =>
         ctx.Response.OnStarting(() => { ctx.Response.Headers.CacheControl = "no-store"; return Task.CompletedTask; });
     await next();
 });
+if (!app.Environment.IsDevelopment())
+{
+    // HTML (the SPA shell) carries the browser security headers; API responses are JSON and are not affected.
+    app.Use(async (ctx, next) =>
+    {
+        ctx.Response.OnStarting(() =>
+        {
+            if (ctx.Response.ContentType?.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                var h = ctx.Response.Headers;
+                h.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+                h.XFrameOptions = "DENY";
+                h["Referrer-Policy"] = "no-referrer";
+            }
+            return Task.CompletedTask;
+        });
+        await next();
+    });
+    app.UseStaticFiles();
+}
 app.UseAuthentication();
 app.UseAuthorization();
 // API documents are published in Development only (D-018).
 if (app.Environment.IsDevelopment()) app.MapOpenApi("/api/v1/openapi.json").AllowAnonymous();
+app.MapLoginEndpoint();
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 
 var api = app.MapGroup("/api/v1");
@@ -73,6 +94,7 @@ if (AuthSetup.DevLoginEnabled(app.Configuration, app.Environment)) api.MapDevEnd
 // DisableAntiforgery: the built-in form antiforgery middleware is not used; CsrfFilter is the single enforcement point,
 // including for multipart uploads.
 var secured = api.MapGroup("").DisableAntiforgery().RequireAuthorization().AddEndpointFilter<RequireActiveActorFilter>().AddEndpointFilter<CsrfFilter>();
+secured.MapLogoutEndpoint();
 secured.MapMeEndpoints();
 secured.MapDocumentEndpoints();
 secured.MapFileEndpoints();
@@ -88,6 +110,14 @@ secured.MapAdminAuditEndpoints();
 // Unknown API routes are a plain 404 for everyone (the fallback policy would otherwise answer 401 and blur
 // "route does not exist", e.g. dev endpoints outside Development).
 api.MapFallback("{**rest}", () => Results.Problem(statusCode: 404, type: "not_found", title: "Not found.")).AllowAnonymous();
+
+// Same-origin hosting: outside Development the API serves the built SPA (frontend build output in wwwroot).
+// Unknown /api paths keep their JSON 404 (mapped above); every other unknown path gets index.html for client-side routing.
+if (!app.Environment.IsDevelopment())
+{
+    app.MapFallbackToFile("/", "index.html").AllowAnonymous();   // the regex route below does not match the empty path
+    app.MapFallbackToFile("{**path:regex(^(?!api(/|$)).*$)}", "index.html").AllowAnonymous();
+}
 
 app.Run();
 

@@ -27,7 +27,7 @@ Enforcement and evidence: `docs/PERMISSION-MATRIX.md` (actors x actions with the
 
 ### Mocked or local-only (must not be mistaken for production)
 
-- **Authentication:** development login (pick a synthetic user), enabled only in the Development environment. The OIDC code path exists but has never run against a real provider; outside Development the host refuses to start without OIDC settings.
+- **Authentication:** development login (pick a synthetic user), enabled only in the Development environment with `Auth:DevLogin:Enabled=true`, and only for loopback callers (D-031). The OIDC sign-in/out plumbing (`GET /auth/login`, `POST /api/v1/auth/logout`, claims mapping, cookie settings) exists, but **OIDC and MFA login have never been exercised against a real identity provider**: IT must configure the provider and the flow must be tested end to end (including unknown-account, expired-session and logout behaviour) before any pilot. Outside Development the host refuses to start without OIDC settings.
 - **Malware scanning:** `DevSignatureScanner` only recognises the EICAR test string. Outside Development the `NotConfiguredScanner` rejects every upload (fail closed).
 - **Document storage:** a local directory (`.data/storage`), not the SMB share. Atomic no-overwrite publication is proven locally only (D-012, D-029).
 - **Database:** one development role owns everything (`scripts/dev-db.sh`, dev-only password).
@@ -65,6 +65,16 @@ Run the API by hand with `cd backend && ASPNETCORE_ENVIRONMENT=Development ASPNE
 `--no-launch-profile` is required, otherwise `launchSettings.json` overrides `ASPNETCORE_URLS`.
 The Playwright HTML report is written to `frontend/playwright-report/` (git-ignored); open it with `npx playwright show-report`.
 
-Development login is a synthetic-user switcher in the sidebar, available only in the Development environment. Any other environment refuses to start without OIDC configuration.
+Development login is a synthetic-user switcher in the sidebar, available only in the Development environment when `Auth:DevLogin:Enabled` is true (set in `appsettings.Development.json`) and only from loopback addresses. Any other environment refuses to start without OIDC configuration.
+
+### Building the UI for same-origin hosting
+
+Outside Development the API serves the built SPA itself (D-032), so the browser sees one origin (cookies and CSRF need no cross-site setup):
+
+```bash
+cd frontend && npm run build   # writes backend/src/BplDocs.Api/wwwroot (git-ignored, emptied on every build)
+```
+
+Then run the API with a non-Development environment and OIDC settings. HTML responses carry a Content-Security-Policy, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. During development keep using Vite on :5173, which proxies `/api` to the API.
 
 Backup and restore: see `docs/operations/BACKUP-RESTORE.md`.

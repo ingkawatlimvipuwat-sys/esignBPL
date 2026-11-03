@@ -236,6 +236,7 @@
     "signInTitle": "Sign in required",
     "signInBody": "Your session has ended or you are not signed in.",
     "signInLink": "Sign in",
+    "signOut": "Sign out",
     "signInPlaceholder": "Sign-in uses your organisation account. This screen is a placeholder until the identity provider is connected.",
     "inactiveTitle": "Your account is not active",
     "inactiveBody": "Ask your administrator to reactivate your account."

@@ -4,12 +4,14 @@ import type { Me } from '../api/types'
 import { DevUserSwitcher } from './DevUserSwitcher'
 import { LanguageToggle } from './LanguageToggle'
 import { navItems } from './nav'
+import { useSignOut } from './useSignOut'
 
 export const initials = (name: string) =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => Array.from(p)[0]).join('').toUpperCase()
 
 export function Sidebar({ me, actionCount, onUserSwitched }: { me: Me; actionCount?: number; onUserSwitched?: () => void }) {
   const { t } = useTranslation()
+  const signOut = useSignOut()
   const { main } = navItems(me, actionCount)
   return (
     <aside className="sidebar">
@@ -33,6 +35,7 @@ export function Sidebar({ me, actionCount, onUserSwitched }: { me: Me; actionCou
           <span className="avatar" aria-hidden="true">{initials(me.displayName)}</span>
           <span className="user-name">{me.displayName}</span>
         </NavLink>
+        <button type="button" className="btn btn-secondary sidebar-signout" onClick={() => void signOut()}>{t('auth.signOut')}</button>
       </div>
     </aside>
   )

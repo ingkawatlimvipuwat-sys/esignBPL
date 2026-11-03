@@ -17,3 +17,5 @@ test-results/
 !.env.example
 # Local dotnet tools
 backend/.tools/
+# Frontend build output served by the API
+backend/src/BplDocs.Api/wwwroot/

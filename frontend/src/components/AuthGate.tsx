@@ -1,8 +1,10 @@
-import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { LanguageToggle } from './LanguageToggle'
 import { DevUserSwitcher } from './DevUserSwitcher'
 import { useUserSwitched } from './useUserSwitched'
+
+/** Production sign-in is a server redirect to the identity provider; the server accepts local return paths only. */
+export const loginHref = (path: string) => `/auth/login?returnUrl=${encodeURIComponent(path)}`
 
 export function SignInRequired() {
   const { t } = useTranslation()
@@ -14,7 +16,7 @@ export function SignInRequired() {
       <p>{t('auth.signInBody')}</p>
       {import.meta.env.DEV
         ? <DevUserSwitcher onSwitched={switched} />
-        : <Link className="btn btn-primary" to="/signin">{t('auth.signInLink')}</Link>}
+        : <a className="btn btn-primary" href={loginHref(window.location.pathname + window.location.search)}>{t('auth.signInLink')}</a>}
       <LanguageToggle />
     </main>
   )
