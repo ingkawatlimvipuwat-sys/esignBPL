@@ -193,6 +193,7 @@ App shell (sidebar / bottom tabs / focused top bar) · Language toggle · Status
 
 | Decision | Owner | Affects |
 |---|---|---|
+| **Remote access for off-site signing**: how approved executive devices reach the app from outside the office (VPN with device trust, identity-aware access proxy, or other) without weakening data security or audit position. Until settled, the app is designed and piloted for office/existing-VPN use; mobile layouts are built but off-site use is not claimed as supported. | IT/security + sponsor | Stage 3 remote pilot; device test matrix (§11); possibly an approved-device check at sign-in |
 | Reauthentication method before signing (passkey vs MFA prompt) | IT/security | Signing flow step 3 copy and interaction |
 | Who may assign the MD role and grant cross-department access | Sponsor | Admin › Roles |
 | Secretary visibility scope | Sponsor | Admin › Roles; navigation |
