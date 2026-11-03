@@ -66,7 +66,7 @@ app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous()
 
 var api = app.MapGroup("/api/v1");
 api.MapGet("/antiforgery", (HttpContext c, IAntiforgery af) => Results.Ok(new { token = af.GetAndStoreTokens(c).RequestToken })).AllowAnonymous();
-if (app.Environment.IsDevelopment()) api.MapDevEndpoints();
+if (AuthSetup.DevLoginEnabled(app.Configuration, app.Environment)) api.MapDevEndpoints();
 
 // ALL business endpoints must be mapped on `secured`: it carries authorization, the active-actor check and CSRF.
 // Anything mapped elsewhere is covered only by the fallback policy (authenticated user), not by CSRF or the actor check.

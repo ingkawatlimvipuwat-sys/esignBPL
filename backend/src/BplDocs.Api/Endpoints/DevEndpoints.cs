@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BplDocs.Api.Endpoints;
 
-/// DEVELOPMENT ONLY. Program.cs maps these solely when IsDevelopment(); in any other environment the routes do not exist (404).
+/// DEVELOPMENT ONLY. Program.cs maps these solely when IsDevelopment() and Auth:DevLogin:Enabled=true, and they answer loopback callers only; in any other environment the routes do not exist (404).
 public static class DevEndpoints
 {
     public sealed record DevUserDto(Guid Id, string Key, string DisplayName, string RoleSummary);
@@ -13,6 +13,10 @@ public static class DevEndpoints
     public static void MapDevEndpoints(this RouteGroupBuilder g)
     {
         var dev = g.MapGroup("/dev").AllowAnonymous();
+        dev.AddEndpointFilter(async (ctx, next) =>
+            LoopbackGuard.IsAllowed(ctx.HttpContext, ctx.HttpContext.RequestServices.GetRequiredService<IConfiguration>())
+                ? await next(ctx)
+                : Results.Problem(statusCode: 404, type: "not_found", title: "Not found."));
 
         dev.MapGet("/users", async (BplDocsDbContext db, CancellationToken ct) =>
         {

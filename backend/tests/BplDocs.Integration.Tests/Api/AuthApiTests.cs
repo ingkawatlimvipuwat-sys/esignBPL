@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
 using Shouldly;
 
 namespace BplDocs.Integration.Tests.Api;
@@ -205,6 +206,59 @@ public class AuthApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         var req = new HttpRequestMessage(HttpMethod.Get, "/api/v1/me");
         req.Headers.Add("Cookie", $"bpl_dev_user={Guid.NewGuid()}");
         (await client.SendAsync(req, Ct)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact] public async Task Development_without_devlogin_flag_has_no_dev_endpoints_and_ignores_dev_cookie()
+    {
+        using var f = api.WithWebHostBuilder(b => b.UseSetting("Auth:DevLogin:Enabled", "false"));
+        var client = f.CreateClient();
+        (await client.GetAsync("/api/v1/dev/users", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await client.PostAsJsonAsync("/api/v1/dev/login", new { userId = Guid.NewGuid() }, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        await using var db = BplDocsDbContext.Create(api.ConnectionString);
+        var md = await db.Users.Where(u => u.Subject == "md").Select(u => u.Id).SingleAsync(Ct);
+        var req = new HttpRequestMessage(HttpMethod.Get, "/api/v1/me");
+        req.Headers.Add("Cookie", $"bpl_dev_user={md}");
+        (await client.SendAsync(req, Ct)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1", true)]
+    [InlineData("::1", true)]
+    [InlineData("::ffff:127.0.0.1", true)]
+    [InlineData("10.1.2.3", false)]
+    [InlineData("203.0.113.9", false)]
+    [InlineData("2001:db8::1", false)]
+    public async Task Dev_authentication_handler_accepts_only_loopback_callers(string ip, bool allowed)
+    {
+        var uid = Guid.NewGuid();
+        var result = await AuthenticateDevAsync(System.Net.IPAddress.Parse(ip), uid, allowNull: false);
+        result.Succeeded.ShouldBe(allowed);
+    }
+
+    [Fact] public async Task Dev_authentication_handler_treats_missing_remote_ip_as_rejected_unless_explicitly_allowed()
+    {
+        (await AuthenticateDevAsync(null, Guid.NewGuid(), allowNull: false)).Succeeded.ShouldBeFalse();
+        (await AuthenticateDevAsync(null, Guid.NewGuid(), allowNull: true)).Succeeded.ShouldBeTrue();
+    }
+
+    private static async Task<Microsoft.AspNetCore.Authentication.AuthenticateResult> AuthenticateDevAsync(System.Net.IPAddress? ip, Guid userId, bool allowNull)
+    {
+        var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Auth:DevLogin:AllowNullRemoteIp"] = allowNull.ToString() }).Build();
+        var ctx = new DefaultHttpContext();
+        ctx.Connection.RemoteIpAddress = ip;
+        ctx.Request.Headers.Cookie = $"{DevAuthenticationHandler.Cookie}={userId}";
+        var options = new TestOptionsMonitor();
+        var handler = new DevAuthenticationHandler(options, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance, System.Text.Encodings.Web.UrlEncoder.Default, config);
+        await handler.InitializeAsync(new Microsoft.AspNetCore.Authentication.AuthenticationScheme(DevAuthenticationHandler.Scheme, null, typeof(DevAuthenticationHandler)), ctx);
+        return await handler.AuthenticateAsync();
+    }
+
+    private sealed class TestOptionsMonitor : Microsoft.Extensions.Options.IOptionsMonitor<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions>
+    {
+        public Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions CurrentValue { get; } = new();
+        public Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions Get(string? name) => CurrentValue;
+        public IDisposable? OnChange(Action<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, string?> listener) => null;
     }
 
     private sealed class TestEndpointStartup : IStartupFilter

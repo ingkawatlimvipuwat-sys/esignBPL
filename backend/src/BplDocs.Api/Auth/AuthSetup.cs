@@ -10,17 +10,28 @@ public static class AuthSetup
     public const string UserIdClaim = "bpl_uid";
     private const string ChallengeScheme = "BplChallenge";
 
+    /// Dev login needs BOTH the Development environment and an explicit Auth:DevLogin:Enabled=true (second guard).
+    public static bool DevLoginEnabled(IConfiguration config, IHostEnvironment env) =>
+        env.IsDevelopment() && config.GetValue<bool>("Auth:DevLogin:Enabled");
+
     public static void AddBplAuthentication(this WebApplicationBuilder b)
     {
-        if (b.Environment.IsDevelopment())
+        var oidcSection = b.Configuration.GetSection("Auth:Oidc");
+        var oidcConfigured = !string.IsNullOrWhiteSpace(oidcSection["Authority"]) && !string.IsNullOrWhiteSpace(oidcSection["ClientId"]) && !string.IsNullOrWhiteSpace(oidcSection["ClientSecret"]);
+        if (DevLoginEnabled(b.Configuration, b.Environment))
         {
             b.Services.AddAuthentication(DevAuthenticationHandler.Scheme)
                 .AddScheme<AuthenticationSchemeOptions, DevAuthenticationHandler>(DevAuthenticationHandler.Scheme, _ => { });
         }
+        else if (!oidcConfigured && b.Environment.IsDevelopment())
+        {
+            // Development without dev login and without OIDC: the app starts, but nobody can sign in (every API call is 401).
+            b.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o => o.Events.OnRedirectToLogin = ctx => { ctx.Response.StatusCode = 401; return Task.CompletedTask; });
+        }
         else
         {
-            var oidc = b.Configuration.GetSection("Auth:Oidc");
-            if (string.IsNullOrWhiteSpace(oidc["Authority"]) || string.IsNullOrWhiteSpace(oidc["ClientId"]) || string.IsNullOrWhiteSpace(oidc["ClientSecret"]))
+            var oidc = oidcSection;
+            if (!oidcConfigured)
                 throw new InvalidOperationException("OIDC is not configured (Auth:Oidc:Authority/ClientId/ClientSecret). Refusing to start.");
             b.Services.AddAuthentication(o => { o.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme; o.DefaultChallengeScheme = ChallengeScheme; })
                 // API callers are challenged with a plain 401 (cookie scheme) without contacting the identity provider;
