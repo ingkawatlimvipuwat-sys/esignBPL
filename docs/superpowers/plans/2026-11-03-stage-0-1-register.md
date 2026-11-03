@@ -1572,14 +1572,16 @@ public static class DocumentVisibility
 
         var userId = actor.UserId;
         var groupIds = actor.GroupIds.ToList();
-        var roleIds = actor.RoleIds.ToList();
+        var roleIds = actor.RoleIds.ToList();                 // enabled roles: used for grants
+        var exclusionRoleIds = actor.ExclusionRoleIds.ToList(); // all held roles: used for exclusions (fail closed)
         var adminDepts = actor.AdminDepartmentIds.ToList();
         var viewAll = actor.Has(Capability.ViewAllUnlessExcluded);
 
         var notExcluded = docs.Where(d => !d.AccessEntries.Any(a => a.RevokedAt == null && a.Effect == AccessEffect.Exclude &&
             ((a.PrincipalKind == PrincipalKind.User && a.PrincipalId == userId) ||
              (a.PrincipalKind == PrincipalKind.Group && groupIds.Contains(a.PrincipalId)) ||
-             (a.PrincipalKind == PrincipalKind.Role && roleIds.Contains(a.PrincipalId)))));
+             (a.PrincipalKind == PrincipalKind.Role && exclusionRoleIds.Contains(a.PrincipalId)) ||
+             (a.PrincipalKind != PrincipalKind.User && a.PrincipalKind != PrincipalKind.Group && a.PrincipalKind != PrincipalKind.Role))));
 
         if (viewAll) return notExcluded;
 
@@ -3048,7 +3050,7 @@ Contract:
 | Endpoint | Who | Behaviour |
 |---|---|---|
 | `GET /documents/{id}/access` | `CanView` | `{ policy: [{kind:"md"|"vp"|"deptAdmins"|"creator"|"signatories", label, count}], grants: [entry], exclusions: [entry], canManage }` — entries `{id, principalKind, principalId, displayName, reason, createdBy, createdAt}` (active only) |
-| `POST /documents/{id}/access` `{principalKind, principalId, effect, reason}` | `CanManageAccess` | 201; exclusion requires `reason`; excluding a principal that has `ViewAllNoExclusions` (MD user or MD role) → 409 `md_cannot_be_excluded`; duplicate active entry → 409 `duplicate`; audit `access.granted`/`access.excluded`; outbox `AccessChanged` |
+| `POST /documents/{id}/access` `{principalKind, principalId, effect, reason}` | `CanManageAccess` | 201; audit summary includes `selfGrant: true` when a Grant targets the actor (or a role/group the actor holds); exclusion requires `reason`; excluding a principal that has `ViewAllNoExclusions` (MD user or MD role) → 409 `md_cannot_be_excluded`; duplicate active entry → 409 `duplicate`; audit `access.granted`/`access.excluded`; outbox `AccessChanged` |
 | `DELETE /documents/{id}/access/{entryId}` | `CanManageAccess` | sets `RevokedAt/RevokedBy` (never hard-deletes); audit `access.revoked` |
 | `GET /documents/{id}/access/effective` | `CanManageAccess` | `{ count, people: [{userId, displayName, via}] }` — iterate all active users, apply `CanView` with facts; `via` = first matching rule name |
 | `POST /documents/{id}/exclusion-requests` `{targetUserId, reason}` | `CanRequestExclusion` | 201; audit `exclusion.requested` |
@@ -3762,6 +3764,11 @@ git push -u origin claude/beautiful-fermat-5rfdjy
 ```
 
 ---
+
+## Amendments after Task 3–5 review
+
+- `Actor` gained a last positional property `ExclusionRoleIds` (all held roles, enabled or not). Exclusions by role match `ExclusionRoleIds`; grants by role match `RoleIds` (enabled only). Unknown principal kinds count as matching for exclusions.
+- Department-scoped memberships contribute only department scope (AdministerDepartment, membership); all other capabilities come only from organisation-wide memberships.
 
 ## Self-review notes (completed while writing)
 
