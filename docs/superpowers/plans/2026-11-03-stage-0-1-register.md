@@ -2967,7 +2967,7 @@ public class SearchApiTests(ApiFactory api) : IClassFixture<ApiFactory>
 
 - [ ] **Step 2: Run** — fail (404s).
 - [ ] **Step 3: Implement** `DocumentEndpoints.cs` and `DocumentContracts.cs` per the contract table. Required implementation rules:
-  - Load the document with `Include(AccessEntries)`, build facts with `ToFacts()`, call `DocumentAccessPolicy`; on any view failure return `Problems.DocumentNotFound()`.
+  - Build facts with `ctx.LoadFactsAsync(documentId, ct)` (never from a partially loaded entity), call `DocumentAccessPolicy`; null facts or any view failure → `Problems.DocumentNotFound()`.
   - List: `db.Documents.AsNoTracking().VisibleTo(actor)` **then** filters, then `CountAsync`, then page. Text query: `d.Title ILIKE %q% OR d.Reference ILIKE %q% OR d.Tags contains q OR EXISTS (page_text of any file of any version of d ILIKE %q%)`. Escape `%`, `_` and `\` in `q` and use `EF.Functions.ILike(x, pattern, "\\")`.
   - Excerpt: for returned items only, query the first matching `DocumentPageText` row, cut `max(0, idx-60) .. idx+len+60`, prefix/suffix `…`.
   - Upload size: configure `FormOptions.MultipartBodyLengthLimit` from `Uploads:MaxBytes`; read file into memory (`MaxBytes` ≤ 25 MB) — record D-009 "in-memory upload ≤25 MB; streaming upload when larger files are needed".
@@ -3769,6 +3769,12 @@ git push -u origin claude/beautiful-fermat-5rfdjy
 
 - `Actor` gained a last positional property `ExclusionRoleIds` (all held roles, enabled or not). Exclusions by role match `ExclusionRoleIds`; grants by role match `RoleIds` (enabled only). Unknown principal kinds count as matching for exclusions.
 - Department-scoped memberships contribute only department scope (AdministerDepartment, membership); all other capabilities come only from organisation-wide memberships.
+
+## Amendments after Task 6–8 review
+
+- Use `BplDocsDbContext.Configure(optionsBuilder, connectionString)` everywhere (API `AddDbContext`, design-time factory, tests) so Npgsql + snake_case options never drift.
+- Authorization facts for a single document come only from `DocumentVisibility.LoadFactsAsync(ctx, documentId, ct)`; `ToFacts()` is no longer production API.
+- Document-owned foreign keys are `Restrict` (no cascading deletes of versions, files or access history).
 
 ## Self-review notes (completed while writing)
 
