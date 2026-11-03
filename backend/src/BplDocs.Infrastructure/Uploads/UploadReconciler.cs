@@ -6,10 +6,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BplDocs.Infrastructure.Uploads;
 
-public sealed record ReconcileReport(IReadOnlyList<string> OrphanFinalKeys, IReadOnlyList<Guid> MissingReadyFiles, IReadOnlyList<string> DeletedQuarantineKeys);
+public sealed record ReconcileReport(IReadOnlyList<string> OrphanFinalKeys, IReadOnlyList<Guid> MissingReadyFiles, IReadOnlyList<string> DeletedQuarantineKeys, IReadOnlyList<string> StaleTempKeys);
 
 /// Detects inconsistencies between DB and storage. Never deletes final objects (retention deletion is disabled, handoff section 7);
-/// only quarantine objects older than the maximum age are removed. A final object that was promoted by an upload
+/// only quarantine objects older than the maximum age are removed. Leftover \".tmp-*\" files older than the grace period
+/// (crashed writes; never referenced by the database) are reported in StaleTempKeys and removed. A final object that was promoted by an upload
 /// still in flight also appears as an orphan until its transaction commits; findings are reports, not actions.
 public sealed class UploadReconciler(BplDocsDbContext ctx, IFileStore store, TimeProvider clock, TimeSpan? finalObjectGrace = null)
 {
@@ -53,12 +54,21 @@ public sealed class UploadReconciler(BplDocsDbContext ctx, IFileStore store, Tim
             deleted.Add(key);
         }
 
-        if (orphans.Count > 0 || missing.Count > 0)
+        var staleTemp = new List<string>();
+        foreach (var prefix in new[] { "documents", "quarantine" })
+            await foreach (var t in store.ListTempAsync(prefix, ct))
+            {
+                if (now - t.LastModified < grace) continue;   // may be a write in progress
+                await store.DeleteTempAsync(t.Key, ct);
+                staleTemp.Add(t.Key);
+            }
+
+        if (orphans.Count > 0 || missing.Count > 0 || staleTemp.Count > 0)
         {
             AuditWriter.Record(ctx, null, "storage.reconcile_findings", null, Guid.NewGuid().ToString("N"),
-                new { orphanCount = orphans.Count, missingReadyCount = missing.Count, missingFileIds = missing });
+                new { orphanCount = orphans.Count, missingReadyCount = missing.Count, missingFileIds = missing, staleTempCount = staleTemp.Count });
             await ctx.SaveChangesAsync(ct);
         }
-        return new ReconcileReport(orphans, missing, deleted);
+        return new ReconcileReport(orphans, missing, deleted, staleTemp);
     }
 }

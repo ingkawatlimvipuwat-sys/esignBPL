@@ -65,5 +65,29 @@ public class UploadReconcilerTests(PostgresDatabase db) : IClassFixture<Postgres
         good.Outcome.ShouldBe(UploadOutcome.Created);
     }
 
+    [Fact]
+    public async Task Removes_only_stale_temp_files_and_never_final_objects()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = new LocalFileStore(_root);
+        await using var ctx = BplDocsDbContext.Create(db.ConnectionString);
+        var final = StorageKeys.Final(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), ".pdf");
+        await store.WriteNewAsync(final, new MemoryStream([1]), ct);
+        File.SetLastWriteTimeUtc(Path.Combine(_root, final), DateTime.UtcNow.AddHours(-2));
+        var staleTemp = final + ".tmp-" + Guid.NewGuid().ToString("N");
+        var freshTemp = final + ".tmp-" + Guid.NewGuid().ToString("N");
+        File.WriteAllBytes(Path.Combine(_root, staleTemp), [2]);
+        File.WriteAllBytes(Path.Combine(_root, freshTemp), [3]);
+        File.SetLastWriteTimeUtc(Path.Combine(_root, staleTemp), DateTime.UtcNow.AddHours(-2));
+
+        var report = await new UploadReconciler(ctx, store, TimeProvider.System).RunAsync(TimeSpan.FromHours(1), ct);
+
+        report.StaleTempKeys.ShouldBe([staleTemp]);
+        File.Exists(Path.Combine(_root, staleTemp)).ShouldBeFalse();
+        File.Exists(Path.Combine(_root, freshTemp)).ShouldBeTrue("a young temp file may be a write in progress");
+        File.Exists(Path.Combine(_root, final)).ShouldBeTrue();
+        await Should.ThrowAsync<ArgumentException>(() => store.DeleteTempAsync(final, ct));
+    }
+
     public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
 }
