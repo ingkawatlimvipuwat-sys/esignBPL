@@ -80,7 +80,10 @@ secured.MapAccessEndpoints();
 secured.MapExclusionRequestEndpoints();
 secured.MapSavedViewEndpoints();
 secured.MapPrincipalEndpoints();
-// Later tasks: MapAdminEndpoints();
+secured.MapAdminOrganizationEndpoints();
+secured.MapAdminDocumentTypeEndpoints();
+secured.MapAdminUserEndpoints();
+secured.MapAdminAuditEndpoints();
 
 // Unknown API routes are a plain 404 for everyone (the fallback policy would otherwise answer 401 and blur
 // "route does not exist", e.g. dev endpoints outside Development).

@@ -6,4 +6,5 @@ public sealed class Department
     public string Code { get; set; } = "";
     public string NameEn { get; set; } = "";
     public string NameTh { get; set; } = "";
+    public bool IsActive { get; set; } = true;   // inactive departments cannot receive new documents or memberships
 }

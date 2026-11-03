@@ -190,8 +190,8 @@ public sealed class UploadService(BplDocsDbContext ctx, IFileStore store, IMalwa
         if (!Enum.IsDefined(cmd.Provenance)) return (cmd, "provenance");
         var filename = CleanFilename(cmd.OriginalFilename);
         if (filename is null) return (cmd, "filename");
-        if (!await ctx.Departments.AnyAsync(x => x.Id == cmd.DepartmentId, ct)) return (cmd, "department_id");
-        if (!await ctx.DocumentTypes.AnyAsync(x => x.Id == cmd.TypeId, ct)) return (cmd, "type_id");
+        if (!await ctx.Departments.AnyAsync(x => x.Id == cmd.DepartmentId && x.IsActive, ct)) return (cmd, "department_id");
+        if (!await ctx.DocumentTypes.AnyAsync(x => x.Id == cmd.TypeId && x.IsActive, ct)) return (cmd, "type_id");
         return (cmd with { Title = title, Tags = tags, OriginalFilename = filename }, null);
     }
 

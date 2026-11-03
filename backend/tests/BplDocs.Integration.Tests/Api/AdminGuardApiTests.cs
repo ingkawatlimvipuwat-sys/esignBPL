@@ -1,0 +1,72 @@
+using System.Net;
+using System.Net.Http.Json;
+using BplDocs.Integration.Tests.Infrastructure;
+using Shouldly;
+
+namespace BplDocs.Integration.Tests.Api;
+
+/// Lock-out protections. Each test mutates the fixture database, so the tests avoid sharing users.
+public class AdminGuardApiTests(ApiFactory api) : IClassFixture<ApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    private sealed record RoleDto(Guid Id, string Key);
+    private sealed record MemDto(Guid Id, string RoleKey, Guid? DepartmentId);
+
+    private async Task<Guid> UserAsync(string key) =>
+        (await api.CreateClient().GetFromJsonAsync<List<ApiFactory.DevUser>>("/api/v1/dev/users", Ct))!.Single(u => u.Key == key).Id;
+    private static async Task<string> Body(HttpResponseMessage r) => await r.Content.ReadAsStringAsync(Ct);
+
+    [Fact]
+    public async Task Cannot_lock_yourself_out()
+    {
+        var records = await api.ClientAsAsync("records");
+        var me = await UserAsync("records");
+        var own = (await records.GetFromJsonAsync<List<MemDto>>($"/api/v1/admin/memberships?userId={me}", Ct))!.Single();
+        var removal = await records.DeleteAsync($"/api/v1/admin/memberships/{own.Id}", Ct);
+        removal.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await Body(removal)).ShouldContain("self_lockout");
+        var off = await records.PutAsJsonAsync($"/api/v1/admin/users/{me}/active", new { isActive = false }, Ct);
+        off.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await Body(off)).ShouldContain("self_lockout");
+    }
+
+    [Fact]
+    public async Task Last_holder_of_md_or_restricted_assignment_cannot_be_removed_or_deactivated()
+    {
+        var records = await api.ClientAsAsync("records");
+        var md = await UserAsync("md");
+        var mdMembership = (await records.GetFromJsonAsync<List<MemDto>>($"/api/v1/admin/memberships?userId={md}", Ct))!.Single();
+        var removal = await records.DeleteAsync($"/api/v1/admin/memberships/{mdMembership.Id}", Ct);
+        removal.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await Body(removal)).ShouldContain("last_holder");
+
+        var tech = await api.ClientAsAsync("tech");   // SystemAdministration may (de)activate users
+        foreach (var key in new[] { "md", "records" })
+        {
+            var r = await tech.PutAsJsonAsync($"/api/v1/admin/users/{await UserAsync(key)}/active", new { isActive = false }, Ct);
+            r.StatusCode.ShouldBe(HttpStatusCode.Conflict, key);
+            (await Body(r)).ShouldContain("last_holder");
+        }
+        // a SystemAdministration holder sees users but cannot change memberships
+        (await tech.GetAsync("/api/v1/admin/users?q=Prasert", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await tech.DeleteAsync($"/api/v1/admin/memberships/{mdMembership.Id}", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Protected_roles_cannot_be_disabled_and_a_second_holder_allows_removal()
+    {
+        var records = await api.ClientAsAsync("records");
+        var roles = await records.GetFromJsonAsync<List<RoleDto>>("/api/v1/admin/roles", Ct);
+        var mdRole = roles!.Single(r => r.Key == "md");
+        var res = await records.PutAsJsonAsync($"/api/v1/admin/roles/{mdRole.Id}", new { nameEn = "MD", nameTh = "MD", isEnabled = false }, Ct);
+        res.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await Body(res)).ShouldContain("protected_role");
+
+        // second MD: the first can then be removed
+        var vp = await UserAsync("vp");
+        (await records.PostAsJsonAsync("/api/v1/admin/memberships", new { userId = vp, roleId = mdRole.Id, departmentId = (Guid?)null }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Created);
+        var md = await UserAsync("md");
+        var m = (await records.GetFromJsonAsync<List<MemDto>>($"/api/v1/admin/memberships?userId={md}", Ct))!.Single();
+        (await records.DeleteAsync($"/api/v1/admin/memberships/{m.Id}", Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+    }
+}

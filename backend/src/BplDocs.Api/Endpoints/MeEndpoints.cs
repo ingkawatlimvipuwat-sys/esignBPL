@@ -22,11 +22,11 @@ public static class MeEndpoints
         });
 
         g.MapGet("/departments", async (BplDocsDbContext db, CancellationToken ct) =>
-            Results.Ok(await db.Departments.AsNoTracking().OrderBy(d => d.Code)
+            Results.Ok(await db.Departments.AsNoTracking().Where(d => d.IsActive).OrderBy(d => d.Code)
                 .Select(d => new DepartmentDto(d.Id, d.Code, d.NameEn, d.NameTh)).ToListAsync(ct)));
 
         g.MapGet("/document-types", async (BplDocsDbContext db, CancellationToken ct) =>
-            Results.Ok(await db.DocumentTypes.AsNoTracking().OrderBy(t => t.Key)
+            Results.Ok(await db.DocumentTypes.AsNoTracking().Where(t => t.IsActive).OrderBy(t => t.Key)
                 .Select(t => new DocumentTypeDto(t.Id, t.Key, t.NameEn, t.NameTh)).ToListAsync(ct)));
     }
 }

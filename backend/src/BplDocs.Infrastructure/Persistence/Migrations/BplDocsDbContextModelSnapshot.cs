@@ -296,6 +296,10 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("electronic_signing_eligible");
 
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
                     b.Property<string>("Key")
                         .IsRequired()
                         .HasColumnType("text")
@@ -530,6 +534,10 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("code");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
 
                     b.Property<string>("NameEn")
                         .IsRequired()
