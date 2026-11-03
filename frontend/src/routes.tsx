@@ -1,0 +1,25 @@
+import { Route, Routes } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
+import MyActionsPage from './pages/MyActionsPage'
+import MyRequestsPage from './pages/MyRequestsPage'
+import NotFoundPage from './pages/NotFoundPage'
+
+// Placeholder until Task 22 supplies the register, document detail and admin screens.
+function Pending({ titleKey }: { titleKey: string }) {
+  const { t } = useTranslation()
+  return <header className="page-head"><h1>{t(titleKey)}</h1><p>{t('notFound.comingSoon')}</p></header>
+}
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/" element={<MyActionsPage />} />
+      <Route path="/requests" element={<MyRequestsPage />} />
+      <Route path="/register" element={<Pending titleKey="nav.register" />} />
+      <Route path="/register/new" element={<Pending titleKey="actions.registerDocument" />} />
+      <Route path="/documents/:id" element={<Pending titleKey="nav.register" />} />
+      <Route path="/admin/*" element={<Pending titleKey="nav.admin" />} />
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
+  )
+}

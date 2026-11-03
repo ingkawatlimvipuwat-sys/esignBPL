@@ -1,39 +1,103 @@
 {
-  "app": { "name": "BPL eSign", "tagline": "Documents & signing" },
-  "nav": {
-    "main": "Main", "myActions": "My actions", "myRequests": "My requests", "register": "Document register",
-    "registerShort": "Register", "admin": "Admin settings"
+  "app": {
+    "name": "BPL eSign",
+    "tagline": "Documents & signing"
   },
-  "lang": { "label": "Language", "th": "ไทย", "en": "EN" },
-  "user": { "label": "Signed-in user", "loading": "Loading…" },
-  "dev": { "title": "Development only", "switchUser": "Switch test user", "hint": "Synthetic users. Not available in production." },
-  "actions": { "registerDocument": "Register document", "viewDocument": "View document", "confirmRegistration": "Review & confirm", "reviewRequest": "Review request" },
+  "nav": {
+    "main": "Main",
+    "myActions": "My actions",
+    "myRequests": "My requests",
+    "register": "Document register",
+    "registerShort": "Register",
+    "admin": "Admin settings"
+  },
+  "lang": {
+    "label": "Language",
+    "th": "ไทย",
+    "en": "EN"
+  },
+  "user": {
+    "label": "Signed-in user",
+    "loading": "Loading…"
+  },
+  "dev": {
+    "title": "Development only",
+    "switchUser": "Switch test user",
+    "hint": "Synthetic users. Not available in production.",
+    "loadFailed": "Could not load test users.",
+    "selectLabel": "Test user"
+  },
+  "actions": {
+    "registerDocument": "Register document",
+    "viewDocument": "View document",
+    "confirmRegistration": "Review & confirm",
+    "reviewRequest": "Review request"
+  },
   "myActions": {
-    "title": "My actions", "subtitle": "Items waiting on you.", "tabsLabel": "Action type",
-    "toConfirm": "To confirm", "exclusionRequests": "Exclusion requests",
-    "emptyTitle": "Nothing is waiting on you", "emptyBody": "New items appear here when a document needs your decision.",
+    "title": "My actions",
+    "subtitle": "Items waiting on you.",
+    "tabsLabel": "Action type",
+    "toConfirm": "To confirm",
+    "exclusionRequests": "Exclusion requests",
+    "emptyTitle": "Nothing is waiting on you",
+    "emptyBody": "New items appear here when a document needs your decision.",
     "truncated": "More items exist than are shown. The oldest are listed first.",
     "confirmMeta": "Draft registered {{when}} · waiting for confirmation",
     "exclusionMeta": "{{by}} asks to exclude {{target}}",
     "reason": "Reason: {{reason}}"
   },
   "myRequests": {
-    "title": "My requests", "subtitle": "Documents you registered.",
-    "emptyTitle": "You have not registered any documents", "emptyBody": "Documents you register appear here with their status.",
+    "title": "My requests",
+    "subtitle": "Documents you registered.",
+    "emptyTitle": "You have not registered any documents",
+    "emptyBody": "Documents you register appear here with their status.",
     "createdOn": "Created {{date}}"
   },
-  "register": { "searchPlaceholder": "Search title, reference or document text" },
-  "status": { "Draft": "Draft", "Registered": "Registered", "Cancelled": "Cancelled" },
+  "register": {
+    "searchPlaceholder": "Search title, reference or document text"
+  },
+  "status": {
+    "Draft": "Draft",
+    "Registered": "Registered",
+    "Cancelled": "Cancelled"
+  },
   "classification": {
-    "GeneralInternal": "General internal", "DepartmentRestricted": "Department restricted",
-    "Confidential": "Confidential", "HighlyRestricted": "Highly restricted"
+    "GeneralInternal": "General internal",
+    "DepartmentRestricted": "Department restricted",
+    "Confidential": "Confidential",
+    "HighlyRestricted": "Highly restricted"
   },
-  "provenance": { "Registered": "Registered", "Imported": "Imported" },
-  "method": { "None": "No signature", "Electronic": "Electronic", "Physical": "Physical", "AlreadySigned": "Already signed" },
-  "access": { "title": "Who can access this document?" },
+  "provenance": {
+    "Registered": "Registered",
+    "Imported": "Imported"
+  },
+  "method": {
+    "None": "No signature",
+    "Electronic": "Electronic",
+    "Physical": "Physical",
+    "AlreadySigned": "Already signed"
+  },
+  "access": {
+    "title": "Who can access this document?"
+  },
   "common": {
-    "unknown": "Unknown", "loading": "Loading…", "retry": "Try again", "error": "Something went wrong. Please try again.",
-    "back": "Back"
+    "unknown": "Unknown",
+    "loading": "Loading…",
+    "retry": "Try again",
+    "error": "Something went wrong. Please try again.",
+    "back": "Back",
+    "previous": "Previous",
+    "next": "Next",
+    "pageOf": "Page {{page}} of {{pages}}"
   },
-  "notFound": { "title": "Page not found", "body": "This page does not exist, or you do not have access to it.", "home": "Go to My actions" }
+  "notFound": {
+    "title": "Page not found",
+    "body": "This page does not exist, or you do not have access to it.",
+    "home": "Go to My actions",
+    "comingSoon": "This screen is built in the next task."
+  },
+  "shell": {
+    "account": "Account",
+    "openMenu": "Main"
+  }
 }
