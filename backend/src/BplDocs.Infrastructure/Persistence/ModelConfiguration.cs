@@ -51,8 +51,13 @@ internal static class ModelConfiguration
             e.HasIndex(x => x.Text).HasMethod("gin").HasOperators("gin_trgm_ops");
         });
         b.Entity<AccessEntry>(e => { e.HasKey(x => x.Id); e.Ignore(x => x.IsActive);
-            e.HasIndex(x => new { x.DocumentId, x.PrincipalKind, x.PrincipalId }); });
-        b.Entity<ExclusionRequest>(e => e.HasKey(x => x.Id));
+            e.HasIndex(x => new { x.DocumentId, x.PrincipalKind, x.PrincipalId });
+            // At most one ACTIVE entry per (document, principal, effect); revoked rows are history.
+            e.HasIndex(x => new { x.DocumentId, x.PrincipalKind, x.PrincipalId, x.Effect }).IsUnique().HasDatabaseName("ux_access_entries_active")
+                .HasFilter("revoked_at IS NULL"); });
+        b.Entity<ExclusionRequest>(e => { e.HasKey(x => x.Id);
+            // Status 0 = Pending (enum stored as integer): one pending request per document and target.
+            e.HasIndex(x => new { x.DocumentId, x.TargetUserId }).IsUnique().HasDatabaseName("ux_exclusion_requests_pending").HasFilter("status = 0"); });
         b.Entity<SavedView>(e => { e.HasKey(x => x.Id); e.Property(x => x.QueryJson).HasColumnType("jsonb"); });
         b.Entity<AuditEvent>(e => { e.HasKey(x => x.Id); e.Property(x => x.Id).UseIdentityAlwaysColumn();
             e.Property(x => x.SummaryJson).HasColumnType("jsonb"); e.HasIndex(x => x.DocumentId); });

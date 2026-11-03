@@ -13,7 +13,7 @@ internal static class AccessRules
 {
     public const int MaxReason = 500;
 
-    internal sealed record Resolved(string DisplayName, bool HoldsViewAllNoExclusions, bool GroupHasViewAllMember);
+    internal sealed record Resolved(string DisplayName, bool HoldsViewAllNoExclusions, bool GroupHasViewAllMember);   // GroupHasViewAllMember is also true for a role held by an MD user
     internal sealed record AddResult(IResult? Error, AccessEntry? Entry, List<string> Warnings);
 
     /// Manager gate for access changes (D-007: managing does not require being able to view). Not a manager but able to view
@@ -25,6 +25,9 @@ internal static class AccessRules
         if (DocumentAccessPolicy.CanManageAccess(actor, facts)) return (facts, null);
         return (null, DocumentAccessPolicy.CanView(actor, facts) ? Problems.Forbidden("forbidden") : Problems.DocumentNotFound());
     }
+
+    /// Only a PostgreSQL unique violation (23505) means "duplicate"; every other database error propagates.
+    public static bool IsUniqueViolation(DbUpdateException ex) => ex.InnerException is Npgsql.PostgresException { SqlState: "23505" };
 
     public static async Task<Resolved?> ResolveAsync(BplDocsDbContext db, PrincipalKind kind, Guid id, CancellationToken ct)
     {
@@ -40,7 +43,14 @@ internal static class AccessRules
             case PrincipalKind.Role:
             {
                 var r = await db.Roles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
-                return r is null ? null : new Resolved(r.NameEn, r.Capabilities.Contains(Capability.ViewAllNoExclusions), false);
+                if (r is null) return null;
+                var holdsCap = r.Capabilities.Contains(Capability.ViewAllNoExclusions);
+                // A role without the capability may still be held by an MD (who stays able to view): warn like for groups.
+                var mdRoleIds = (await db.Roles.AsNoTracking().Where(x => x.IsEnabled).ToListAsync(ct))
+                    .Where(x => x.Capabilities.Contains(Capability.ViewAllNoExclusions)).Select(x => x.Id).ToList();
+                var mdHolders = db.Memberships.AsNoTracking().Where(m => m.DepartmentId == null && mdRoleIds.Contains(m.RoleId) && db.Users.Any(u => u.Id == m.UserId && u.IsActive)).Select(m => m.UserId);
+                var anyMd = !holdsCap && await db.Memberships.AsNoTracking().AnyAsync(m => m.RoleId == id && mdHolders.Contains(m.UserId), ct);
+                return new Resolved(r.NameEn, holdsCap, anyMd);
             }
             case PrincipalKind.Group:
             {

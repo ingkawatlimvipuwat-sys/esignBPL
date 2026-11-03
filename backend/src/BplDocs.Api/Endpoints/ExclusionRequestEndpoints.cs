@@ -48,7 +48,8 @@ public static class ExclusionRequestEndpoints
         db.ExclusionRequests.Add(er);
         AuditWriter.Record(db, actor.UserId, "exclusion.requested", id, c.CorrelationId(),
             new { requestId = er.Id, targetUserId = er.TargetUserId, reason = er.Reason }, "AccessChanged");
-        await db.SaveChangesAsync(ct);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException ex) when (AccessRules.IsUniqueViolation(ex)) { return Problems.Conflict("duplicate", "A pending request for this person already exists."); }
         return Results.Created($"/api/v1/documents/{id}/exclusion-requests", new { id = er.Id });
     }
 
@@ -61,7 +62,7 @@ public static class ExclusionRequestEndpoints
         if (!manage && !DocumentAccessPolicy.CanView(actor, facts)) return Problems.DocumentNotFound();
 
         // Managers see all requests; anyone else who can view sees only their own.
-        var q = db.ExclusionRequests.AsNoTracking().Where(r => r.DocumentId == id);
+        var q = db.ExclusionRequests.AsNoTracking().Where(r => r.DocumentId == id && r.TargetUserId != actor.UserId);   // never visible to the target
         if (!manage) q = q.Where(r => r.RequestedBy == actor.UserId);
         var rows = await q.OrderByDescending(r => r.RequestedAt).Take(200).ToListAsync(ct);
         var ids = rows.SelectMany(r => new[] { r.TargetUserId, r.RequestedBy }).Distinct().ToList();
@@ -76,7 +77,21 @@ public static class ExclusionRequestEndpoints
         var req = await db.ExclusionRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == rid, ct);
         if (req is null) return Problems.DocumentNotFound();
         var gate = await AccessRules.RequireManageAsync(db, actor, req.DocumentId, ct); if (gate.Error is not null) return gate.Error;
+        if (req.TargetUserId == actor.UserId) return Problems.Forbidden("conflict_of_interest");
         if (req.Status != ExclusionRequestStatus.Pending) return Problems.Conflict("not_pending", "The request was already decided.");
+
+        // A target who became MD (or inactive) since the request cannot be excluded: close the request as declined by the system.
+        var target = await AccessRules.ResolveAsync(db, PrincipalKind.User, req.TargetUserId, ct);
+        if (target is null || target.HoldsViewAllNoExclusions)
+        {
+            await using var dtx = await db.Database.BeginTransactionAsync(ct);
+            if (await Claim(db, rid, ExclusionRequestStatus.Declined, actor.UserId, "target_no_longer_eligible", ct) == 0) return Problems.Conflict("not_pending", "The request was already decided.");
+            AuditWriter.Record(db, null, "exclusion.declined", req.DocumentId, c.CorrelationId(),
+                new { requestId = rid, targetUserId = req.TargetUserId, note = "target_no_longer_eligible", decidedBy = actor.UserId }, "AccessChanged");
+            await db.SaveChangesAsync(ct);
+            await dtx.CommitAsync(ct);
+            return Problems.Conflict("target_no_longer_eligible", "The target can no longer be excluded; the request was closed.");
+        }
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var claimed = await Claim(db, rid, ExclusionRequestStatus.Applied, actor.UserId, null, ct);
@@ -92,7 +107,8 @@ public static class ExclusionRequestEndpoints
         }
         AuditWriter.Record(db, actor.UserId, "exclusion.applied", req.DocumentId, c.CorrelationId(),
             new { requestId = rid, targetUserId = req.TargetUserId, entryId }, "AccessChanged");
-        await db.SaveChangesAsync(ct);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException ex) when (AccessRules.IsUniqueViolation(ex)) { return Problems.Conflict("duplicate", "An identical active entry already exists."); }
         await tx.CommitAsync(ct);
         return Results.Ok(new Decided(rid, ExclusionRequestStatus.Applied, entryId));
     }
@@ -103,6 +119,7 @@ public static class ExclusionRequestEndpoints
         var req = await db.ExclusionRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == rid, ct);
         if (req is null) return Problems.DocumentNotFound();
         var gate = await AccessRules.RequireManageAsync(db, actor, req.DocumentId, ct); if (gate.Error is not null) return gate.Error;
+        if (req.TargetUserId == actor.UserId) return Problems.Forbidden("conflict_of_interest");
         var note = body?.Note?.Trim();
         if (string.IsNullOrEmpty(note)) return Problems.Validation(("note", "required"));
         if (note.Length > AccessRules.MaxReason) return Problems.Validation(("note", "too_long"));

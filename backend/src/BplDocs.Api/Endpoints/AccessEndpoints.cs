@@ -89,7 +89,7 @@ public static class AccessEndpoints
         var r = await AccessRules.AddEntryAsync(db, actor, id, req.PrincipalKind!.Value, req.PrincipalId, req.Effect!.Value, req.Reason, c.CorrelationId(), "principalId", ct);
         if (r.Error is not null) return r.Error;
         try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateException) { return Problems.Conflict("duplicate", "An identical active entry already exists."); }
+        catch (DbUpdateException ex) when (AccessRules.IsUniqueViolation(ex)) { return Problems.Conflict("duplicate", "An identical active entry already exists."); }
         return Results.Created($"/api/v1/documents/{id}/access", new AccessAdded(r.Entry!.Id, r.Warnings));
     }
 

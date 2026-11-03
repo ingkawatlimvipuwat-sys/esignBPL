@@ -73,6 +73,11 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                     b.HasIndex("DocumentId", "PrincipalKind", "PrincipalId")
                         .HasDatabaseName("ix_access_entries_document_id_principal_kind_principal_id");
 
+                    b.HasIndex("DocumentId", "PrincipalKind", "PrincipalId", "Effect")
+                        .IsUnique()
+                        .HasDatabaseName("ux_access_entries_active")
+                        .HasFilter("revoked_at IS NULL");
+
                     b.ToTable("access_entries", (string)null);
                 });
 
@@ -403,6 +408,11 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_exclusion_requests");
+
+                    b.HasIndex("DocumentId", "TargetUserId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_exclusion_requests_pending")
+                        .HasFilter("status = 0");
 
                     b.ToTable("exclusion_requests", (string)null);
                 });

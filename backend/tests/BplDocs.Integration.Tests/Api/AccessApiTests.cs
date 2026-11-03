@@ -1,7 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using BplDocs.Domain.Organization;
+using BplDocs.Infrastructure.Persistence;
 using BplDocs.Integration.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using static BplDocs.Integration.Tests.Api.DocumentApiTests;
 
@@ -145,6 +149,91 @@ public class AccessApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         (await admin.GetStringAsync($"/api/v1/documents/{docId}/activity", Ct)).ShouldContain("exclusion.declined");
         // the requester sees their own request with its decision; the admin sees all
         (await creator.GetStringAsync($"/api/v1/documents/{docId}/exclusion-requests", Ct)).ShouldContain("not warranted");
+    }
+
+    private async Task WithDbAsync(Func<BplDocsDbContext, Task> work)
+    {
+        using var scope = api.Services.CreateScope();
+        await work(scope.ServiceProvider.GetRequiredService<BplDocsDbContext>());
+    }
+
+    [Fact]
+    public async Task Target_of_an_exclusion_request_cannot_see_or_decide_it_but_another_admin_can()
+    {
+        var docId = await NewDocAsync("acc-14");
+        var creator = await api.ClientAsAsync("creator");
+        var nok = await UserIdAsync(creator, "fin-admin");
+        var rid = (await (await creator.PostAsJsonAsync($"/api/v1/documents/{docId}/exclusion-requests", new { targetUserId = nok, reason = "conflict" }, Ct)).Content.ReadFromJsonAsync<IdOnly>(Ct))!.Id;
+
+        var target = await api.ClientAsAsync("fin-admin");
+        (await target.GetStringAsync($"/api/v1/documents/{docId}/exclusion-requests", Ct)).ShouldNotContain(rid.ToString());
+        (await target.GetStringAsync("/api/v1/my/actions", Ct)).ShouldNotContain(rid.ToString());
+        var activity = await target.GetStringAsync($"/api/v1/documents/{docId}/activity", Ct);
+        activity.ShouldNotContain("exclusion.requested");
+        var decline = await target.PostAsJsonAsync($"/api/v1/exclusion-requests/{rid}/decline", new { note = "no" }, Ct);
+        decline.StatusCode.ShouldBe(HttpStatusCode.Forbidden); (await TypeOf(decline)).ShouldBe("conflict_of_interest");
+        (await target.PostAsync($"/api/v1/exclusion-requests/{rid}/apply", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        var other = await api.ClientAsAsync("fin-admin-2");
+        (await other.GetStringAsync($"/api/v1/documents/{docId}/exclusion-requests", Ct)).ShouldContain(rid.ToString());
+        (await other.GetStringAsync("/api/v1/my/actions", Ct)).ShouldContain(rid.ToString());
+        (await other.GetStringAsync($"/api/v1/documents/{docId}/activity", Ct)).ShouldContain("exclusion.requested");
+        (await other.PostAsync($"/api/v1/exclusion-requests/{rid}/apply", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await target.GetAsync($"/api/v1/documents/{docId}", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Concurrent_identical_grants_yield_exactly_one_active_entry()
+    {
+        var docId = await NewDocAsync("acc-15");
+        var admin = await api.ClientAsAsync("fin-admin");
+        var target = await UserIdAsync(admin, "legal-employee");
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => PostAccess(admin, docId, "User", target, "Grant", null)));
+        results.Count(r => r.StatusCode == HttpStatusCode.Created).ShouldBe(1);
+        results.Count(r => r.StatusCode == HttpStatusCode.Conflict).ShouldBe(7);
+        using var d = JsonDocument.Parse(await admin.GetStringAsync($"/api/v1/documents/{docId}/access", Ct));
+        d.RootElement.GetProperty("grants").GetArrayLength().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Excluding_a_role_without_md_capability_that_an_md_holds_warns()
+    {
+        var roleId = Guid.NewGuid();
+        await WithDbAsync(async db =>
+        {
+            db.Roles.Add(new Role { Id = roleId, Key = "ops-test", NameEn = "Ops test role", NameTh = "ops" });
+            var md = await db.Users.SingleAsync(u => u.Subject == "md", Ct);
+            db.Memberships.Add(new Membership { UserId = md.Id, RoleId = roleId });
+            await db.SaveChangesAsync(Ct);
+        });
+        var docId = await NewDocAsync("acc-16");
+        var admin = await api.ClientAsAsync("fin-admin");
+        var r = await PostAccess(admin, docId, "Role", roleId, "Exclude", "ops");
+        r.StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await r.Content.ReadAsStringAsync(Ct)).ShouldContain("md_members_unaffected");
+    }
+
+    [Fact]
+    public async Task Apply_for_a_target_who_is_no_longer_eligible_is_409_and_declines_the_request()
+    {
+        var uid = Guid.NewGuid();
+        await WithDbAsync(async db =>
+        {
+            db.Users.Add(new User { Id = uid, Issuer = "dev", Subject = "temp-" + uid, DisplayName = "Temp Target", IsActive = true });
+            await db.SaveChangesAsync(Ct);
+        });
+        var docId = await NewDocAsync("acc-17");
+        var creator = await api.ClientAsAsync("creator");
+        var rid = (await (await creator.PostAsJsonAsync($"/api/v1/documents/{docId}/exclusion-requests", new { targetUserId = uid, reason = "r" }, Ct)).Content.ReadFromJsonAsync<IdOnly>(Ct))!.Id;
+        await WithDbAsync(async db => await db.Users.Where(u => u.Id == uid).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsActive, false), Ct));
+
+        var admin = await api.ClientAsAsync("fin-admin");
+        var r = await admin.PostAsync($"/api/v1/exclusion-requests/{rid}/apply", null, Ct);
+        r.StatusCode.ShouldBe(HttpStatusCode.Conflict); (await TypeOf(r)).ShouldBe("target_no_longer_eligible");
+        var list = await admin.GetStringAsync($"/api/v1/documents/{docId}/exclusion-requests", Ct);
+        list.ShouldContain("Declined"); list.ShouldContain("target_no_longer_eligible");
+        (await admin.GetStringAsync($"/api/v1/documents/{docId}/activity", Ct)).ShouldContain("exclusion.declined");
+        (await admin.PostAsync($"/api/v1/exclusion-requests/{rid}/apply", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
 
     [Fact]

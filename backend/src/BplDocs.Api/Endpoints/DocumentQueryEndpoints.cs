@@ -4,6 +4,7 @@ using BplDocs.Api.Auth;
 using BplDocs.Api.Contracts;
 using BplDocs.Api.Errors;
 using BplDocs.Domain.Access;
+using BplDocs.Domain.Audit;
 using BplDocs.Domain.Documents;
 using BplDocs.Domain.Organization;
 using BplDocs.Infrastructure.Persistence;
@@ -38,7 +39,7 @@ public static class DocumentQueryEndpoints
             var actor = c.Actor();
             var facts = await db.LoadFactsAsync(id, ct);
             if (facts is null || !DocumentAccessPolicy.CanView(actor, facts)) return Problems.DocumentNotFound();
-            return Results.Ok(await ActivityAsync(db, id, DocumentAccessPolicy.CanManageAccess(actor, facts), ct));
+            return Results.Ok(await ActivityAsync(db, id, DocumentAccessPolicy.CanManageAccess(actor, facts), actor.UserId, ct));
         });
 
         g.MapGet("/my/requests", async (HttpContext c, [AsParameters] PagingQuery p, BplDocsDbContext db, CancellationToken ct) =>
@@ -175,17 +176,37 @@ public static class DocumentQueryEndpoints
 
     // ---- activity ----------------------------------------------------------------------------------------------
 
-    private static async Task<List<ActivityItem>> ActivityAsync(BplDocsDbContext db, Guid documentId, bool canManage, CancellationToken ct)
+    private static async Task<List<ActivityItem>> ActivityAsync(BplDocsDbContext db, Guid documentId, bool canManage, Guid actorId, CancellationToken ct)
     {
         // Only events recorded against this document. Access/exclusion events reveal who is excluded: managers only (D-020).
         var events = db.AuditEvents.AsNoTracking().Where(e => e.DocumentId == documentId);
         if (!canManage) events = events.Where(e => !e.EventType.StartsWith("access.") && !e.EventType.StartsWith("exclusion"));
         var rows = await events.OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.Id).Take(ActivityLimit).ToListAsync(ct);
+        // A manager never sees exclusion events that name themselves (requests, exclusions, their revocation).
+        rows = rows.Where(r => !NamesPrincipal(r, actorId)).ToList();
         var actorIds = rows.Where(r => r.ActorUserId != null).Select(r => r.ActorUserId!.Value).Distinct().ToList();
         var names = await db.Users.AsNoTracking().Where(u => actorIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
         return rows.Select(r => new ActivityItem(r.OccurredAt,
             r.ActorUserId is { } a ? names.GetValueOrDefault(a) : "System", r.EventType,
             SafeSummary(r.SummaryJson, full: canManage && (r.EventType.StartsWith("access.") || r.EventType.StartsWith("exclusion")), canManage))).ToList();
+    }
+
+    private static bool NamesPrincipal(AuditEvent e, Guid userId)
+    {
+        if (!e.EventType.StartsWith("exclusion") && !e.EventType.StartsWith("access.")) return false;
+        try
+        {
+            using var d = JsonDocument.Parse(e.SummaryJson);
+            if (d.RootElement.ValueKind != JsonValueKind.Object) return false;
+            var r = d.RootElement;
+            bool Is(string prop) => r.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.String && v.GetGuid() == userId;
+            if (e.EventType.StartsWith("exclusion")) return Is("targetUserId");
+            // access.* : only exclusions of the user themself (a grant to oneself is not hidden)
+            var isExclusion = r.TryGetProperty("effect", out var eff) && eff.GetString() == "Exclude";
+            var isUser = r.TryGetProperty("principalKind", out var k) && k.GetString() == "User";
+            return isExclusion && isUser && Is("principalId");
+        }
+        catch (Exception ex) when (ex is JsonException or FormatException) { return false; }
     }
 
     private static JsonElement SafeSummary(string json, bool full, bool canManage)
@@ -229,7 +250,7 @@ public static class DocumentQueryEndpoints
         var drafts = await db.Documents.AsNoTracking().Where(d => draftIds.Contains(d.Id)).OrderBy(d => d.CreatedAt).Select(d => new { d.Id, d.Reference, d.Title, d.CreatedAt }).ToListAsync(ct);
         items.AddRange(drafts.Select(d => new ActionItem("confirm_registration", d.Id, d.Reference, d.Title, d.CreatedAt, null, null, null, null)));
 
-        var pending = db.ExclusionRequests.AsNoTracking().Where(r => r.Status == ExclusionRequestStatus.Pending);
+        var pending = db.ExclusionRequests.AsNoTracking().Where(r => r.Status == ExclusionRequestStatus.Pending && r.TargetUserId != actor.UserId);   // never show a request to its own target
         var (docIds, requestsTruncated) = await ManageableAsync(db, actor, db.Documents.AsNoTracking().Where(d => pending.Any(r => r.DocumentId == d.Id)), ct);
         var requests = await pending.Where(r => docIds.Contains(r.DocumentId)).OrderBy(r => r.RequestedAt).ToListAsync(ct);
         if (requests.Count > 0)
