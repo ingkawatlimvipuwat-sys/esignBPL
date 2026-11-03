@@ -11,23 +11,13 @@ export function SignInRequired() {
   const switched = useUserSwitched()
   return (
     <main className="gate">
-      <img src="/brand/bpl-logo.png" alt="BPL" style={{ height: 48 }} />
+      <img className="gate-logo" src="/brand/bpl-logo.png" alt="BPL" />
       <h1>{t('auth.signInTitle')}</h1>
       <p>{t('auth.signInBody')}</p>
       {import.meta.env.DEV
         ? <DevUserSwitcher onSwitched={switched} />
         : <a className="btn btn-primary" href={loginHref(window.location.pathname + window.location.search)}>{t('auth.signInLink')}</a>}
       <LanguageToggle />
-    </main>
-  )
-}
-
-export function SignInPlaceholder() {
-  const { t } = useTranslation()
-  return (
-    <main className="gate">
-      <h1>{t('auth.signInTitle')}</h1>
-      <p>{t('auth.signInPlaceholder')}</p>
     </main>
   )
 }

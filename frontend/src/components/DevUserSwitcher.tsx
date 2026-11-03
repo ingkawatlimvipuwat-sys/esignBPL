@@ -37,7 +37,7 @@ export function DevUserSwitcher({ currentUserId, onSwitched }: { currentUserId?:
           </select>
         </label>
       )}
-      <span style={{ color: 'var(--bpl-grey)' }}>{t('dev.hint')}</span>
+      <span className="dev-hint">{t('dev.hint')}</span>
     </div>
   )
 }

@@ -44,9 +44,9 @@ export default function MyRequestsPage() {
             {rows.length === 0
               ? <EmptyState icon={Send} title={t(data.counts.all === 0 ? 'myRequests.emptyTitle' : 'myRequests.emptyFiltered')} body={data.counts.all === 0 ? t('myRequests.emptyBody') : undefined} />
               : (
-                <ul style={{ margin: 0, padding: 0 }}>
+                <ul className="plain-list">
                   {rows.map((d) => (
-                    <li key={d.id} className="row" style={{ listStyle: 'none' }}>
+                    <li key={d.id} className="row row-plain">
                       <div className="row-main">
                         <div className="row-meta">
                           <TypeChip label={th ? d.typeNameTh : d.typeNameEn} />

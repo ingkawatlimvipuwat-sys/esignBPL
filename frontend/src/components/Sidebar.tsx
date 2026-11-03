@@ -23,8 +23,8 @@ export function Sidebar({ me, actionCount, onUserSwitched }: { me: Me; actionCou
         {main.map(({ to, labelKey, Icon, end, badge }) => (
           <NavLink key={to} to={to} end={end} className="nav-link">
             <Icon aria-hidden="true" size={20} strokeWidth={1.6} />
-            <span style={{ flexGrow: 1 }}>{t(labelKey)}</span>
-            {badge ? <span className="count" style={{ background: 'var(--bpl-blood-red)', color: '#fff' }}>{badge}</span> : null}
+            <span className="grow">{t(labelKey)}</span>
+            {badge ? <span className="count count-alert">{badge}</span> : null}
           </NavLink>
         ))}
       </nav>

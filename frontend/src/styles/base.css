@@ -258,3 +258,21 @@ code { font-family: var(--font-num); font-size: 12px; background: var(--bpl-snow
 .admin-panel p { margin: 0; }
 .admin-panel h2 { margin: 0; }
 .sidebar-signout { width: 100%; margin-top: 8px; }
+
+/* Utility classes (replace former inline styles; CSP style-src 'self') */
+.bottom-tabs a { position: relative; }
+.count-alert { background: var(--bpl-blood-red); color: #fff; }
+.count-tab { position: absolute; top: 2px; left: 54%; }
+.grow { flex-grow: 1; }
+.flush { margin: 0; }
+.gate-logo { height: 48px; }
+.dev-hint { color: var(--bpl-grey); }
+.pad-24 { padding: 24px; }
+.m-24 { margin: 24px; }
+.plain-list { margin: 0; padding: 0; }
+.row-plain { list-style: none; }
+.account-name { font-weight: 600; font-size: 18px; }
+.account-list { margin: 4px 0 0; padding-left: 20px; }
+.chip[data-status='Draft'], .chip[data-status='Cancelled'] { color: var(--st-neutral-fg); background: var(--st-neutral-bg); }
+.chip[data-status='Registered'] { color: var(--st-done-fg); background: var(--st-done-bg); }
+.strike { text-decoration: line-through; }

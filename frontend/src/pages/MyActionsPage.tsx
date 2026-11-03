@@ -18,7 +18,7 @@ function ActionRow({ item }: { item: ActionItem }) {
   const { t } = useTranslation()
   const isConfirm = item.kind === 'confirm_registration'
   return (
-    <li className="row" style={{ listStyle: 'none' }}>
+    <li className="row row-plain">
       <div className="row-main">
         <div className="row-meta"><span className="ref">{item.reference}</span></div>
         <Link className="row-title" to={`/documents/${item.documentId}`}>{item.title}</Link>
@@ -64,7 +64,7 @@ export default function MyActionsPage() {
               const rows = data.items.filter((i) => i.kind === tab)
               return rows.length === 0
                 ? <EmptyState icon={CircleCheck} title={t('myActions.emptyTitle')} body={t('myActions.emptyBody')} />
-                : <ul style={{ margin: 0, padding: 0 }}>{rows.map((i) => <ActionRow key={`${i.kind}-${i.requestId ?? i.documentId}`} item={i} />)}</ul>
+                : <ul className="plain-list">{rows.map((i) => <ActionRow key={`${i.kind}-${i.requestId ?? i.documentId}`} item={i} />)}</ul>
             })()}
           </section>
         </>

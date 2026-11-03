@@ -3,7 +3,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useMe, useMyActions } from './api/hooks'
 import { ApiError } from './api/client'
-import { AccountInactive, SignInPlaceholder, SignInRequired } from './components/AuthGate'
+import { AccountInactive, SignInRequired } from './components/AuthGate'
 import { AppShell } from './components/AppShell'
 import { useUserSwitched } from './components/useUserSwitched'
 import { AppRoutes } from './routes'
@@ -15,12 +15,12 @@ function Shell() {
   const switched = useUserSwitched()
   const me = useMe()
   const actions = useMyActions(me.isSuccess)
-  if (me.isPending) return <p role="status" style={{ padding: 24 }}>{t('common.loading')}</p>
+  if (me.isPending) return <p role="status" className="pad-24">{t('common.loading')}</p>
   if (me.isError) {
     const e = me.error
     if (e instanceof ApiError && e.status === 401) return <SignInRequired />
     if (e instanceof ApiError && e.status === 403 && e.type === 'account_inactive') return <AccountInactive />
-    return <div className="banner banner-error" role="alert" style={{ margin: 24 }}>{t('common.error')}</div>
+    return <div className="banner banner-error m-24" role="alert">{t('common.error')}</div>
   }
   const count = actions.data?.items.length
   return (
@@ -35,7 +35,6 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <Routes>
-          <Route path="/signin" element={<SignInPlaceholder />} />
           <Route path="*" element={<Shell />} />
         </Routes>
       </BrowserRouter>
