@@ -43,7 +43,10 @@ public static class DocumentAccessPolicy
     {
         PrincipalKind.User => e.PrincipalId == actor.UserId,
         PrincipalKind.Group => actor.GroupIds.Contains(e.PrincipalId),
-        PrincipalKind.Role => actor.RoleIds.Contains(e.PrincipalId),
-        _ => false,
+        // Exclusions see every role held (even disabled); grants only count enabled roles.
+        PrincipalKind.Role => e.Effect == AccessEffect.Exclude
+            ? actor.ExclusionRoleIds.Contains(e.PrincipalId)
+            : actor.RoleIds.Contains(e.PrincipalId),
+        _ => e.Effect == AccessEffect.Exclude,   // unknown kind: exclusion denies, grant never matches
     };
 }

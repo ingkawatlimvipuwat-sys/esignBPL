@@ -10,3 +10,5 @@ Format: ID · date · decision · why · status (Confirmed = product owner; Defa
 | D-004 | 2026-11-03 | Remote off-site access out of scope until IT decides; app never trusts network location | Product owner + handoff §5 | Confirmed (open with IT) |
 | D-005 | 2026-11-03 | Shouldly instead of FluentAssertions (v8 is commercially licensed) | Licence risk | Default |
 | D-006 | 2026-11-03 | Tests run on Microsoft.Testing.Platform (xUnit v3), not VSTest; run `dotnet test` without `-nologo` | .NET 10 SDK no longer supports VSTest with xunit.v3 4.x | Default |
+| D-007 | 2026-11-03 | Records administrators may manage access (grants/exclusions) without themselves having view access, to handle cross-department exceptions (handoff §2). Every access change is audited; self-grants are flagged in the audit summary (implemented in the access API task) | Handoff §2 cross-department exceptions; conservative via audit | Default |
+| D-008 | 2026-11-03 | Role capabilities other than AdministerDepartment apply only from organisation-wide memberships; department-scoped memberships never grant organisation-wide visibility | Fail closed | Default |

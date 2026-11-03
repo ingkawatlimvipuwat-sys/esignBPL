@@ -45,4 +45,18 @@ public class ActionPolicyTests
         var a = FinanceAdmin();
         DocumentAccessPolicy.CanManageAccess(a, Doc(CreatorId, Finance, [ExcludeUser(a.UserId)])).ShouldBeFalse();
     }
+
+    [Fact] public void Excluded_creator_cannot_add_version_or_request_exclusion()
+    {
+        var c = Employee(CreatorId); var d = Doc(CreatorId, entries: [ExcludeUser(CreatorId)]);
+        DocumentAccessPolicy.CanAddVersion(c, d).ShouldBeFalse();
+        DocumentAccessPolicy.CanRequestExclusion(c, d).ShouldBeFalse();
+    }
+    [Fact] public void Dept_admin_cannot_add_version_in_other_department() =>
+        DocumentAccessPolicy.CanAddVersion(FinanceAdmin(), Doc(CreatorId, Legal)).ShouldBeFalse();
+    [Fact] public void Md_cannot_add_version_or_register_without_membership()
+    {
+        DocumentAccessPolicy.CanAddVersion(Md(), Doc(CreatorId)).ShouldBeFalse();
+        DocumentAccessPolicy.CanRegisterIn(Md(), Finance).ShouldBeFalse();
+    }
 }

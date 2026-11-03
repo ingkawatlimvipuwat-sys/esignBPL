@@ -1,4 +1,5 @@
 using BplDocs.Domain.Access;
+using BplDocs.Domain.Organization;
 using Shouldly;
 using static BplDocs.Domain.Tests.TestActors;
 
@@ -65,4 +66,43 @@ public class AccessPolicyMatrixTests
         DocumentAccessPolicy.CanView(RecordsAdmin(), Doc(CreatorId)).ShouldBeFalse();
     [Fact] public void Disabled_creator_is_denied() =>
         DocumentAccessPolicy.CanView(Make(CreatorId, active: false, memberOf: [Finance]), Doc(CreatorId)).ShouldBeFalse();
+
+    [Fact] public void Role_grant_allows_view()
+    {
+        var role = Guid.NewGuid();
+        DocumentAccessPolicy.CanView(Make(memberOf: [Finance], roles: [role]), Doc(CreatorId, entries: [GrantRole(role)])).ShouldBeTrue();
+    }
+    [Fact] public void Role_exclusion_beats_user_grant()
+    {
+        var role = Guid.NewGuid(); var e = Make(memberOf: [Finance], roles: [role]);
+        DocumentAccessPolicy.CanView(e, Doc(CreatorId, entries: [GrantUser(e.UserId), ExcludeRole(role)])).ShouldBeFalse();
+    }
+    [Fact] public void Disabled_role_exclusion_still_denies()
+    {
+        var role = Guid.NewGuid();
+        var e = Make(memberOf: [Finance]) with { ExclusionRoleIds = new HashSet<Guid> { role } };
+        DocumentAccessPolicy.CanView(e, Doc(CreatorId, entries: [GrantUser(e.UserId), ExcludeRole(role)])).ShouldBeFalse();
+    }
+    [Fact] public void Disabled_role_grant_does_not_allow()
+    {
+        var role = Guid.NewGuid();
+        var e = Make(memberOf: [Finance]) with { ExclusionRoleIds = new HashSet<Guid> { role } };
+        DocumentAccessPolicy.CanView(e, Doc(CreatorId, entries: [GrantRole(role)])).ShouldBeFalse();
+    }
+    [Fact] public void Disabled_vp_denied() =>
+        DocumentAccessPolicy.CanView(Make(active: false, caps: [Capability.ViewAllUnlessExcluded]), Doc(CreatorId)).ShouldBeFalse();
+    [Fact] public void Disabled_dept_admin_denied() =>
+        DocumentAccessPolicy.CanView(Make(active: false, adminOf: [Finance]), Doc(CreatorId, Finance)).ShouldBeFalse();
+    [Fact] public void Excluded_signatory_denied()
+    {
+        var s = Employee();
+        DocumentAccessPolicy.CanView(s, Doc(CreatorId, entries: [ExcludeUser(s.UserId)], signatories: [s.UserId])).ShouldBeFalse();
+    }
+    [Fact] public void Unknown_principal_kind_exclusion_denies_and_grant_does_not_allow()
+    {
+        var e = Employee();
+        var bad = (PrincipalKind)99;
+        DocumentAccessPolicy.CanView(e, Doc(CreatorId, entries: [GrantUser(e.UserId), new AccessEntryFact(bad, Guid.NewGuid(), AccessEffect.Exclude)])).ShouldBeFalse();
+        DocumentAccessPolicy.CanView(e, Doc(CreatorId, entries: [new AccessEntryFact(bad, e.UserId, AccessEffect.Grant)])).ShouldBeFalse();
+    }
 }

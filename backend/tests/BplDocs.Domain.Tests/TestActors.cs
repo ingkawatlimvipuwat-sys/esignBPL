@@ -13,7 +13,7 @@ public static class TestActors
     public static Actor Make(Guid? id = null, bool active = true, Capability[]? caps = null,
         Guid[]? adminOf = null, Guid[]? memberOf = null, Guid[]? roles = null, Guid[]? groups = null) =>
         new(id ?? Guid.NewGuid(), active, (caps ?? []).ToHashSet(), (adminOf ?? []).ToHashSet(),
-            (memberOf ?? adminOf ?? []).ToHashSet(), (roles ?? []).ToHashSet(), (groups ?? []).ToHashSet());
+            (memberOf ?? adminOf ?? []).ToHashSet(), (roles ?? []).ToHashSet(), (groups ?? []).ToHashSet(), (roles ?? []).ToHashSet());
 
     public static Actor Md(Guid? id = null, bool active = true) => Make(id, active, [Capability.ViewAllNoExclusions]);
     public static Actor Vp(Guid? id = null) => Make(id, caps: [Capability.ViewAllUnlessExcluded], roles: [VpRole]);
@@ -29,5 +29,6 @@ public static class TestActors
     public static AccessEntryFact GrantUser(Guid u) => new(PrincipalKind.User, u, AccessEffect.Grant);
     public static AccessEntryFact ExcludeGroup(Guid g) => new(PrincipalKind.Group, g, AccessEffect.Exclude);
     public static AccessEntryFact GrantGroup(Guid g) => new(PrincipalKind.Group, g, AccessEffect.Grant);
+    public static AccessEntryFact GrantRole(Guid r) => new(PrincipalKind.Role, r, AccessEffect.Grant);
     public static AccessEntryFact ExcludeRole(Guid r) => new(PrincipalKind.Role, r, AccessEffect.Exclude);
 }
