@@ -38,5 +38,6 @@ public class AuditWriterTests(PostgresDatabase db) : IClassFixture<PostgresDatab
         var msg = (await ctx.OutboxMessages.ToListAsync(ct)).Single(m => m.PayloadJson.Contains(doc.ToString()));
         msg.PayloadJson.ShouldNotContain("secret title");
         msg.PayloadJson.ShouldContain(doc.ToString());
+        System.Text.Json.JsonDocument.Parse(msg.PayloadJson).RootElement.GetProperty("eventId").GetGuid().ShouldBe(msg.Id);
     }
 }

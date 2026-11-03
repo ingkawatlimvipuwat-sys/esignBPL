@@ -36,6 +36,10 @@ public class LocalFileStoreTests : IDisposable
     [InlineData("/etc/passwd")]
     [InlineData("documents/../../x")]
     [InlineData("documents\\x")]
+    [InlineData("documents/readme.txt")]
+    [InlineData("quarantine/not-hex")]
+    [InlineData("quarantine/00000000000000000000000000000000.tmp-x")]
+    [InlineData("other/00000000000000000000000000000000")]
     public async Task Rejects_unsafe_keys(string key) =>
         await Should.ThrowAsync<ArgumentException>(() => Store.WriteNewAsync(key, new MemoryStream([1]), TestContext.Current.CancellationToken));
 
@@ -85,6 +89,27 @@ public class LocalFileStoreTests : IDisposable
         await Store.WriteNewAsync(key, new MemoryStream([1]), ct);
         await Should.ThrowAsync<InvalidOperationException>(() => Store.DeleteQuarantineAsync(key, ct));
         (await Store.ExistsAsync(key, ct)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Concurrent_writes_to_same_key_have_exactly_one_winner()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var key = StorageKeys.Quarantine(Guid.NewGuid());
+        var store = Store;
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(async i =>
+        {
+            await Task.Yield();
+            try { await store.WriteNewAsync(key, new MemoryStream(new byte[100_000].Select(_ => (byte)(i + 1)).ToArray()), ct); return (i, ok: true); }
+            catch (IOException) { return (i, ok: false); }
+        }));
+        results.Count(r => r.ok).ShouldBe(1);
+        var winner = results.Single(r => r.ok).i;
+        await using var read = await store.OpenReadAsync(key, ct);
+        using var ms = new MemoryStream(); await read.CopyToAsync(ms, ct);
+        ms.ToArray().ShouldAllBe(b => b == (byte)(winner + 1));
+        ms.Length.ShouldBe(100_000);
+        Directory.EnumerateFiles(_root, "*.tmp-*", SearchOption.AllDirectories).ShouldBeEmpty();
     }
 
     private async Task<List<string>> ListAll(string prefix)

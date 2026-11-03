@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 
 namespace BplDocs.Infrastructure.Storage;
 
@@ -18,7 +19,7 @@ public sealed class LocalFileStore(string root) : IFileStore
         {
             long size;
             string sha;
-            await using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.WriteThrough))
+            await using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.None))
             using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
             {
                 var buffer = new byte[81920];
@@ -38,7 +39,8 @@ public sealed class LocalFileStore(string root) : IFileStore
         }
         finally
         {
-            if (File.Exists(temp)) File.Delete(temp);
+            // best-effort cleanup; must never mask the original exception
+            try { if (File.Exists(temp)) File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 
@@ -63,7 +65,7 @@ public sealed class LocalFileStore(string root) : IFileStore
 
     public async IAsyncEnumerable<string> ListAsync(string prefix, [EnumeratorCancellation] CancellationToken ct)
     {
-        var dir = Resolve(prefix.TrimEnd('/'));
+        var dir = ResolvePrefix(prefix.TrimEnd('/'));
         if (!Directory.Exists(dir)) yield break;
         foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
         {
@@ -74,10 +76,19 @@ public sealed class LocalFileStore(string root) : IFileStore
         }
     }
 
-    private string Resolve(string key)
+    // Allowlist of exactly the key shapes StorageKeys produces; anything else is rejected before touching the disk.
+    private static readonly Regex ObjectKey = new(
+        @"^(quarantine/[0-9a-f]{32}|documents/[0-9a-f]{32}/[0-9a-f]{32}/[0-9a-f]{32}\.(pdf|bin))$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex ListPrefix = new(
+        @"^(quarantine|documents|documents/[0-9a-f]{32}|documents/[0-9a-f]{32}/[0-9a-f]{32})$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private string Resolve(string key) => ResolveChecked(key, ObjectKey);
+    private string ResolvePrefix(string prefix) => ResolveChecked(prefix, ListPrefix);
+
+    // Symlinks under the root are not resolved: the root is operator-controlled and the app never creates links.
+    private string ResolveChecked(string key, Regex allowed)
     {
-        if (string.IsNullOrWhiteSpace(key) || key.Contains('\\') || key.StartsWith('/') || key.Split('/').Any(s => s is ".." or "." or ""))
-            throw new ArgumentException("Unsafe storage key.", nameof(key));
+        if (key is null || !allowed.IsMatch(key)) throw new ArgumentException("Unsafe storage key.", nameof(key));
         var full = Path.GetFullPath(Path.Combine(_root, key));
         if (!full.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             throw new ArgumentException("Storage key escapes root.", nameof(key));
