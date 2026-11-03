@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { CircleCheck } from 'lucide-react'
 import { useMyActions } from '../api/hooks'
 import type { ActionItem, ActionKind } from '../api/types'
+import { Tabs } from '../components/Tabs'
 import { EmptyState } from '../components/EmptyState'
 import { formatDateTime } from '../i18n/format'
 import { currentLang } from '../i18n'
@@ -55,16 +56,10 @@ export default function MyActionsPage() {
       )}
       {data && (
         <>
-          <div role="tablist" aria-label={t('myActions.tabsLabel')} className="tabs">
-            {TABS.map(({ kind, labelKey }) => (
-              <button key={kind} type="button" role="tab" id={`tab-${kind}`} aria-selected={tab === kind} aria-controls="actions-panel" className="tab" onClick={() => setTab(kind)}>
-                <span>{t(labelKey)}</span>
-                <span className="count">{data.items.filter((i) => i.kind === kind).length}</span>
-              </button>
-            ))}
-          </div>
+          <Tabs idPrefix="actions" label={t('myActions.tabsLabel')} selected={tab} onSelect={setTab}
+            tabs={TABS.map(({ kind, labelKey }) => ({ id: kind, label: t(labelKey), count: data.items.filter((i) => i.kind === kind).length }))} />
           {data.truncated && <div className="banner" role="status">{t('myActions.truncated')}</div>}
-          <section id="actions-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="panel">
+          <section id="actions-panel" role="tabpanel" aria-labelledby={`actions-tab-${tab}`} className="panel">
             {(() => {
               const rows = data.items.filter((i) => i.kind === tab)
               return rows.length === 0

@@ -95,6 +95,22 @@ export interface RegisterDocumentRequest {
   classification: Classification; signatureMethod: SignatureMethod; provenance?: Provenance; tags?: string[]
 }
 export interface CreatedDocument { id: string; reference: string }
+export interface ConfirmedDocument { id: string; status: DocumentStatus; concurrencyToken: number }
+export interface CreatedVersion { versionId: string; number: number }
+export interface Decided { id: string; status: ExclusionRequestStatus; entryId: string | null }
 export interface ConfirmRequest { classification?: Classification; ownerId?: string; expectedVersion: number }
 
 export interface DevUser { id: string; key: string; displayName: string; roleSummary: string }
+
+// Admin DTOs (Admin*Endpoints)
+export interface AdminDepartment { id: string; code: string; nameEn: string; nameTh: string; isActive: boolean }
+export interface AdminDocumentType {
+  id: string; key: string; nameEn: string; nameTh: string; electronicSigningEligible: boolean
+  storedSignatureAllowed: boolean; defaultClassification: Classification; isActive: boolean
+}
+export interface AdminRole { id: string; key: string; nameEn: string; nameTh: string; capabilities: Capability[]; isRestricted: boolean; isEnabled: boolean; memberCount: number }
+export interface AdminMembership { id: string; userId: string; userDisplayName: string; roleId: string; roleKey: string; departmentId: string | null; createdAt: string }
+export interface AdminUserMembership { id: string; roleId: string; roleKey: string; departmentId: string | null }
+export interface AdminUser { id: string; displayName: string; isActive: boolean; memberships: AdminUserMembership[] }
+export interface AdminAuditItem { id: number; occurredAt: string; actorUserId: string | null; actorDisplayName: string | null; eventType: string; summary: Record<string, unknown>; correlationId: string }
+export interface AdminAuditPage { items: AdminAuditItem[]; total: number; page: number; pageSize: number }

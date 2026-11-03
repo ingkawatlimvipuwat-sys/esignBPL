@@ -9,7 +9,8 @@
     "myRequests": "คำขอของฉัน",
     "register": "ทะเบียนเอกสาร",
     "registerShort": "ทะเบียน",
-    "admin": "ตั้งค่าผู้ดูแล"
+    "admin": "ตั้งค่าผู้ดูแล",
+    "account": "บัญชี"
   },
   "lang": {
     "label": "ภาษา",
@@ -51,7 +52,12 @@
     "subtitle": "เอกสารที่คุณลงทะเบียน",
     "emptyTitle": "คุณยังไม่ได้ลงทะเบียนเอกสาร",
     "emptyBody": "เอกสารที่คุณลงทะเบียนจะแสดงที่นี่พร้อมสถานะ",
-    "createdOn": "สร้างเมื่อ {{date}}"
+    "createdOn": "สร้างเมื่อ {{date}}",
+    "tabsLabel": "สถานะคำขอ",
+    "unfinished": "ยังไม่เสร็จ",
+    "finished": "เสร็จแล้ว",
+    "all": "ทั้งหมด",
+    "emptyFiltered": "ไม่มีเอกสารในรายการนี้"
   },
   "register": {
     "searchPlaceholder": "ค้นหาชื่อเรื่อง เลขที่อ้างอิง หรือข้อความในเอกสาร"
@@ -99,5 +105,30 @@
   "shell": {
     "account": "บัญชี",
     "openMenu": "เมนูหลัก"
+  },
+  "auth": {
+    "signInTitle": "ต้องเข้าสู่ระบบ",
+    "signInBody": "เซสชันของคุณสิ้นสุดแล้วหรือยังไม่ได้เข้าสู่ระบบ",
+    "signInLink": "เข้าสู่ระบบ",
+    "signInPlaceholder": "การเข้าสู่ระบบใช้บัญชีขององค์กร หน้านี้เป็นตัวแทนชั่วคราวจนกว่าจะเชื่อมต่อระบบยืนยันตัวตน",
+    "inactiveTitle": "บัญชีของคุณไม่ได้เปิดใช้งาน",
+    "inactiveBody": "โปรดติดต่อผู้ดูแลเพื่อเปิดใช้งานบัญชีของคุณ"
+  },
+  "account": {
+    "title": "บัญชี",
+    "subtitle": "ข้อมูลและการตั้งค่าของคุณ",
+    "name": "ชื่อ",
+    "capabilities": "สิทธิ์ของคุณ",
+    "none": "ไม่มีสิทธิ์พิเศษ",
+    "adminDepartments": "ผู้ดูแล {{count}} แผนก",
+    "language": "ภาษา"
+  },
+  "capability": {
+    "ViewAllNoExclusions": "ดูเอกสารทั้งหมด (ไม่มีข้อยกเว้น)",
+    "ViewAllUnlessExcluded": "ดูเอกสารทั้งหมดเว้นแต่ถูกยกเว้น",
+    "AdministerDepartment": "ดูแลแผนก",
+    "RecordsAdministration": "ดูแลทะเบียนเอกสาร",
+    "AssignRestrictedRoles": "มอบบทบาทที่จำกัด",
+    "SystemAdministration": "ดูแลระบบ"
   }
 }

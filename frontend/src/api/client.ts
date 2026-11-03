@@ -37,7 +37,12 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   let r = await send()
-  const read = async (res: Response) => (res.headers.get('content-type')?.includes('json') ? res.json() : res.text())
+  const read = async (res: Response): Promise<unknown> => {
+    const text = await res.text()
+    if (!text) return undefined
+    if (!res.headers.get('content-type')?.includes('json')) return text
+    try { return JSON.parse(text) } catch { return text }
+  }
   let body: unknown = r.status === 204 ? undefined : await read(r)
   if (unsafe && r.status === 400 && (body as { type?: string } | undefined)?.type === 'csrf') {
     clearXsrf()   // stale token (e.g. session changed elsewhere): fetch a new one and retry once

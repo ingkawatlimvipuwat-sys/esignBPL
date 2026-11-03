@@ -29,10 +29,10 @@ export function Sidebar({ me, actionCount, onUserSwitched }: { me: Me; actionCou
       <div className="sidebar-foot">
         {import.meta.env.DEV && <DevUserSwitcher currentUserId={me.id} onSwitched={onUserSwitched} />}
         <LanguageToggle />
-        <div className="user-block" aria-label={t('user.label')}>
+        <NavLink to="/account" className="user-block" aria-label={`${t('nav.account')}: ${me.displayName}`}>
           <span className="avatar" aria-hidden="true">{initials(me.displayName)}</span>
           <span className="user-name">{me.displayName}</span>
-        </div>
+        </NavLink>
       </div>
     </aside>
   )

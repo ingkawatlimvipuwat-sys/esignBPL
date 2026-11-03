@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import type { Me } from '../api/types'
 import { BottomTabs } from './BottomTabs'
@@ -14,7 +15,7 @@ export function AppShell({ me, children, actionCount, onUserSwitched }: { me: Me
         <img src="/brand/bpl-mark.png" alt="BPL" />
         <strong>{t('app.name')}</strong>
         <LanguageToggle />
-        <span className="avatar" role="img" aria-label={me.displayName} style={{ background: 'var(--bpl-black-grey)' }}>{initials(me.displayName)}</span>
+        <Link to="/account" className="avatar" aria-label={`${t('nav.account')}: ${me.displayName}`} style={{ background: 'var(--bpl-black-grey)', textDecoration: 'none' }}>{initials(me.displayName)}</Link>
       </header>
       <main className="content">{children}</main>
       <BottomTabs me={me} actionCount={actionCount} />

@@ -9,7 +9,8 @@
     "myRequests": "My requests",
     "register": "Document register",
     "registerShort": "Register",
-    "admin": "Admin settings"
+    "admin": "Admin settings",
+    "account": "Account"
   },
   "lang": {
     "label": "Language",
@@ -51,7 +52,12 @@
     "subtitle": "Documents you registered.",
     "emptyTitle": "You have not registered any documents",
     "emptyBody": "Documents you register appear here with their status.",
-    "createdOn": "Created {{date}}"
+    "createdOn": "Created {{date}}",
+    "tabsLabel": "Request status",
+    "unfinished": "Not finished",
+    "finished": "Finished",
+    "all": "All",
+    "emptyFiltered": "No documents in this list"
   },
   "register": {
     "searchPlaceholder": "Search title, reference or document text"
@@ -99,5 +105,30 @@
   "shell": {
     "account": "Account",
     "openMenu": "Main"
+  },
+  "auth": {
+    "signInTitle": "Sign in required",
+    "signInBody": "Your session has ended or you are not signed in.",
+    "signInLink": "Sign in",
+    "signInPlaceholder": "Sign-in uses your organisation account. This screen is a placeholder until the identity provider is connected.",
+    "inactiveTitle": "Your account is not active",
+    "inactiveBody": "Ask your administrator to reactivate your account."
+  },
+  "account": {
+    "title": "Account",
+    "subtitle": "Your profile and preferences.",
+    "name": "Name",
+    "capabilities": "Your permissions",
+    "none": "No special permissions",
+    "adminDepartments": "Administrator of {{count}} department(s)",
+    "language": "Language"
+  },
+  "capability": {
+    "ViewAllNoExclusions": "View all documents (no exclusions)",
+    "ViewAllUnlessExcluded": "View all documents unless excluded",
+    "AdministerDepartment": "Administer department",
+    "RecordsAdministration": "Records administration",
+    "AssignRestrictedRoles": "Assign restricted roles",
+    "SystemAdministration": "System administration"
   }
 }

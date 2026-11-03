@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, newIdempotencyKey } from './client'
 import type {
-  AccessAdded, AccessView, ActionsResponse, ActivityItem, AddAccessRequest, ConfirmRequest, CreatedDocument, Department,
+  AccessAdded, AccessView, ActionsResponse, ActivityItem, AddAccessRequest, ConfirmRequest, ConfirmedDocument, CreatedDocument, Decided, Department,
   DocumentDetail, DocumentFilter, DocumentPage, DocumentTypeDto, EffectiveViewers, ExclusionRequestDto, Me, RegisterDocumentRequest,
 } from './types'
 
@@ -35,8 +35,9 @@ export const useEffectiveViewers = (id: string, enabled: boolean) =>
 export const useExclusionRequests = (id: string, enabled: boolean) =>
   useQuery({ queryKey: keys.exclusionRequests(id), queryFn: () => api<ExclusionRequestDto[]>(`/documents/${id}/exclusion-requests`), enabled })
 export const useMyActions = () => useQuery({ queryKey: keys.myActions, queryFn: () => api<ActionsResponse>('/my/actions') })
-export const useMyRequests = (page = 1) =>
-  useQuery({ queryKey: [...keys.myRequests, page], queryFn: () => api<DocumentPage>(`/my/requests${qs({ page })}`) })
+/** /my/requests has no status filter; callers filter the loaded page client-side. */
+export const useMyRequests = (page = 1, pageSize = 100) =>
+  useQuery({ queryKey: [...keys.myRequests, page, pageSize], queryFn: () => api<DocumentPage>(`/my/requests${qs({ page, pageSize })}`) })
 
 /** Active departments and document types for registration forms. */
 export function useLookups() {
@@ -69,7 +70,7 @@ export function useRegisterDocument() {
 export function useConfirmDocument(id: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: ConfirmRequest) => api<{ id: string }>(`/documents/${id}/confirm`, { method: 'POST', body: JSON.stringify(body) }),
+    mutationFn: (body: ConfirmRequest) => api<ConfirmedDocument>(`/documents/${id}/confirm`, { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.document(id) })
       void qc.invalidateQueries({ queryKey: keys.myActions })
@@ -107,7 +108,7 @@ export function useDecideExclusionRequest(documentId: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ requestId, apply, note }: { requestId: string; apply: boolean; note?: string }) =>
-      api<{ id: string }>(`/exclusion-requests/${requestId}/${apply ? 'apply' : 'decline'}`, { method: 'POST', body: JSON.stringify(apply ? {} : { note }) }),
+      api<Decided>(`/exclusion-requests/${requestId}/${apply ? 'apply' : 'decline'}`, { method: 'POST', body: JSON.stringify(apply ? {} : { note }) }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.exclusionRequests(documentId) })
       void qc.invalidateQueries({ queryKey: keys.access(documentId) })

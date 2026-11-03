@@ -1,4 +1,4 @@
-import { FolderOpen, Inbox, Send, Settings, type LucideIcon } from 'lucide-react'
+import { CircleUser, FolderOpen, Inbox, Send, Settings, type LucideIcon } from 'lucide-react'
 import type { Me } from '../api/types'
 
 export interface NavItem { to: string; labelKey: string; shortKey?: string; Icon: LucideIcon; end?: boolean; badge?: number }
@@ -13,7 +13,7 @@ export function navItems(me: Me, actionCount?: number): { main: NavItem[]; phone
     { to: '/register', labelKey: 'nav.register', shortKey: 'nav.registerShort', Icon: FolderOpen, end: true },
   ]
   // Admin settings are desktop/tablet only (UI spec §2): not offered in the phone tab bar.
-  const phone = [...main]
+  const phone = [...main, { to: '/account', labelKey: 'nav.account', Icon: CircleUser } as NavItem]
   if (canSeeAdmin(me)) main.push({ to: '/admin', labelKey: 'nav.admin', Icon: Settings })
   return { main, phone }
 }
