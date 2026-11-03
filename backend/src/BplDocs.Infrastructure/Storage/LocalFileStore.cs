@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 
@@ -34,7 +35,7 @@ public sealed class LocalFileStore(string root) : IFileStore
                 fs.Flush(flushToDisk: true);
                 sha = Convert.ToHexStringLower(hash.GetHashAndReset());
             }
-            File.Move(temp, path, overwrite: false);   // atomic on the same volume; throws if target appeared
+            PublishNoReplace(temp, path);   // atomic, never replaces an existing object; throws IOException if the target appeared
             return new StoredFile(size, sha);
         }
         finally
@@ -43,6 +44,20 @@ public sealed class LocalFileStore(string root) : IFileStore
             try { if (File.Exists(temp)) File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
+
+    // File.Move(overwrite:false) is NOT atomic on Unix (it checks, then rename() replaces silently), so two concurrent writers
+    // could both "win" and the first object would be overwritten. link() fails with EEXIST atomically; the temp name is removed
+    // by the caller's cleanup. A filesystem without hard links fails closed (IOException) instead of risking an overwrite (D-029).
+    private static void PublishNoReplace(string temp, string path)
+    {
+        if (OperatingSystem.IsWindows()) { File.Move(temp, path, overwrite: false); return; }
+        if (link(temp, path) == 0) return;
+        var errno = Marshal.GetLastPInvokeError();
+        throw new IOException(errno == 17 ? "Object already exists." : $"Cannot publish object without replacing (errno {errno}).");
+    }
+
+    [DllImport("libc", EntryPoint = "link", SetLastError = true)]
+    private static extern int link(string oldpath, string newpath);
 
     public Task<Stream> OpenReadAsync(string key, CancellationToken ct) =>
         Task.FromResult<Stream>(new FileStream(Resolve(key), FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true));

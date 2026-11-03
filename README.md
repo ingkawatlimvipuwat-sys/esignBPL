@@ -1,11 +1,53 @@
 # BPL eSign — internal document register and signing
 
-Status: Stage 0–1 in development. Local only; not production-ready.
+Status: Stage 0–1 (foundations and central register) implemented and verified locally. **Not production-ready**; see "Status" below.
 
 - Requirements: `docs/design/DOCUMENT-MANAGEMENT-DESIGN.md`
 - UI spec: `docs/superpowers/specs/2026-11-03-document-management-ui-design.md`
 - Plan: `docs/superpowers/plans/2026-11-03-stage-0-1-register.md`
 - Decisions: `docs/DECISIONS.md`
+
+## Status
+
+### Runs locally and is verified
+
+Everything below runs on a developer machine with synthetic data. Verified at the commit that added this section:
+
+| What | Command | Result |
+|---|---|---|
+| Backend build, warnings as errors | `cd backend && dotnet build -nologo -warnaserror` | 0 warnings, 0 errors |
+| Backend tests (domain policy matrix, PostgreSQL integration, API, storage, uploads) | `cd backend && dotnet test` | 209 passed, 0 failed |
+| Frontend types, component tests, production build | `cd frontend && npm ci && npm run typecheck && npm test && npm run build` | typecheck clean; 52 component tests passed (13 files); build succeeded |
+| End-to-end (register, confirm, exclude a VP, share, download) in Chromium | `cd frontend && npx playwright test` | 1 passed |
+| Backup and verified restore (database + files, SHA-256 per file) | `scripts/backup.sh`, `scripts/restore-verify.sh` | `docs/operations/BACKUP-RESTORE.md` has the real output, including the corruption negative test |
+
+What exists: synthetic identities and switcher, central authorization (MD, VP, exclusions, grants, department and records administration), versioned immutable PDF storage with a recoverable upload protocol, metadata and text search, access management with exclusion requests, append-only audit history, Thai/English UI, admin screens.
+
+Enforcement and evidence: `docs/PERMISSION-MATRIX.md` (actors x actions with the proving tests), `docs/THREAT-MODEL.md`, `docs/INVARIANTS.md` (handoff section 8 with runnable commands), `docs/DECISIONS.md`.
+
+### Mocked or local-only (must not be mistaken for production)
+
+- **Authentication:** development login (pick a synthetic user), enabled only in the Development environment. The OIDC code path exists but has never run against a real provider; outside Development the host refuses to start without OIDC settings.
+- **Malware scanning:** `DevSignatureScanner` only recognises the EICAR test string. Outside Development the `NotConfiguredScanner` rejects every upload (fail closed).
+- **Document storage:** a local directory (`.data/storage`), not the SMB share. Atomic no-overwrite publication is proven locally only (D-012, D-029).
+- **Database:** one development role owns everything (`scripts/dev-db.sh`, dev-only password).
+- **Data:** all documents, people and departments are synthetic.
+
+### Needs IT or policy decisions before any real-data pilot
+
+- Identity provider with MFA (preferably passkeys), account provisioning, offboarding and recovery; issuer/subject mapping rules.
+- SMB share and its service identity; validation of atomic no-replace writes, hard-link support, permissions and latency on that mount.
+- A private malware-scanning service (no public analysis services) behind `IMalwareScanner`.
+- HTTPS, DNS and VPN routing; remote off-site access is undecided and out of scope (D-004).
+- Backup encryption, retention, off-site copies, RTO and RPO (none are assumed here).
+- Production database roles: separate migration owner and a runtime role limited to INSERT/SELECT on `audit_events` (D-009), independent evidence copies for tamper detection, operator access controls.
+- Scheduling and alerting for the upload reconciler (implemented and tested but not run by anything yet, D-030).
+- Sponsor decisions in handoff section 12: who may change exclusions and assign the MD role, classification effects, secretary role, retention.
+- Not built yet: physical-signature verification (Stage 2), electronic signing (Stage 3), notifications, machine clients, OCR.
+
+### Not production-ready
+
+This is a Stage 0-1 local build. No real documents, accounts or network exposure are supported. The application does not and cannot stop a privileged host or database administrator from reading or altering data (`docs/THREAT-MODEL.md`).
 
 ## Local development (synthetic data only)
 
