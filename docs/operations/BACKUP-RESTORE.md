@@ -45,7 +45,7 @@ The script never touches the live database. It:
 1. checks the archives against `MANIFEST.sha256`;
 2. creates a clean database `bpldocs_restore_<epoch>` and a clean temp directory, restores the dump and unpacks the storage;
 3. for every `file_artifacts` row with `status = 2` (`FileStatus.Ready`) compares the SHA-256 recorded in the database with the SHA-256 of the restored file;
-4. checks there are no document versions without a document, and counts audit events;
+4. checks there are no document versions without a document, counts audit events, and counts users with an empty `issuer` or `subject` (must be 0; non-zero fails the run);
 5. prints one summary line and exits 0 only if everything matched.
 
 Real output (12 Ready files, 47 audit events):
@@ -53,7 +53,7 @@ Real output (12 Ready files, 47 audit events):
 ```
 db.dump: OK
 storage.tar: OK
-restored db=bpldocs_restore_1793709980 dir=/tmp/tmp.g8FxSq3QnB files_checked=12 files_ok=yes audit_events=47
+restored db=bpldocs_restore_1793709980 dir=/tmp/tmp.g8FxSq3QnB files_checked=12 files_ok=yes audit_events=47 users_without_identity=0
 exit=0
 ```
 
@@ -90,6 +90,7 @@ su postgres -c "dropdb bpldocs_restore_<epoch>"; rm -rf <dir printed in the summ
 
 ## Not proven locally
 
+- **Identity mappings and audit integrity are not verified.** `restore-verify.sh` only checks that no user has an empty `issuer`/`subject`; it does not check that the mappings still match the identity provider, and it does not verify audit-chain integrity (no hash chain exists, and the script only counts audit rows). Restored accounts must be reconciled with IT before sign-in is enabled.
 - SMB share behaviour (permissions, locking, latency); local storage is a plain directory.
 - Encryption of backups at rest and in transit, and key management.
 - RTO and RPO. Backup frequency, retention, off-site copies and restore time targets are owned by IT (handoff section 11).
