@@ -186,7 +186,7 @@ public static class DocumentCommandEndpoints
 
     // ---- helpers -----------------------------------------------------------------------------------------------
 
-    private static (string? Value, IResult? Error) IdempotencyKey(HttpContext c)
+    internal static (string? Value, IResult? Error) IdempotencyKey(HttpContext c)
     {
         var key = c.Request.Headers["Idempotency-Key"].ToString().Trim();
         if (key.Length == 0) return (null, Problems.BadRequest("idempotency_key_required", "The Idempotency-Key header is required."));
@@ -194,7 +194,7 @@ public static class DocumentCommandEndpoints
         return (key, null);
     }
 
-    private static async Task<(IFormCollection? Form, IResult? Error)> ReadFormAsync(HttpContext c, IConfiguration cfg, CancellationToken ct)
+    internal static async Task<(IFormCollection? Form, IResult? Error)> ReadFormAsync(HttpContext c, IConfiguration cfg, CancellationToken ct)
     {
         if (!c.Request.HasFormContentType) return (null, Problems.BadRequest("multipart_required", "A multipart/form-data body is required."));
         var max = MaxBytes(cfg);
@@ -210,7 +210,7 @@ public static class DocumentCommandEndpoints
     }
 
     /// D-019: uploads are held in memory (limited by Uploads:MaxBytes, at most 25 MB).
-    private static async Task<byte[]> ReadAllAsync(IFormFile f, CancellationToken ct)
+    internal static async Task<byte[]> ReadAllAsync(IFormFile f, CancellationToken ct)
     {
         await using var s = f.OpenReadStream();
         using var ms = new MemoryStream((int)Math.Min(f.Length, int.MaxValue));
@@ -218,9 +218,9 @@ public static class DocumentCommandEndpoints
         return ms.ToArray();
     }
 
-    private static long MaxBytes(IConfiguration cfg) => cfg.GetValue("Uploads:MaxBytes", 25L * 1024 * 1024);
+    internal static long MaxBytes(IConfiguration cfg) => cfg.GetValue("Uploads:MaxBytes", 25L * 1024 * 1024);
 
-    private static IResult TooLarge() => Results.Problem(statusCode: 413, type: "payload_too_large", title: "The upload is too large.");
+    internal static IResult TooLarge() => Results.Problem(statusCode: 413, type: "payload_too_large", title: "The upload is too large.");
 
     /// A reused key with different content answers 409; when the caller can still see the document that key created, its id and
     /// reference are included so the client can open it instead of registering a duplicate.
@@ -234,12 +234,14 @@ public static class DocumentCommandEndpoints
             extensions: new Dictionary<string, object?> { ["id"] = r.DocumentId, ["reference"] = reference });
     }
 
-    private static IResult MapFailure(UploadResult r) => (r.Outcome, r.Reason) switch
+    internal static IResult MapFailure(UploadResult r) => (r.Outcome, r.Reason) switch
     {
         (UploadOutcome.KeyConflict, _) => Problems.Conflict("idempotency_key_reused", "This Idempotency-Key was already used with different content."),
         (_, "invalid_metadata") => Problems.Validation((FieldName(r.Field), "invalid")),
         (_, "document_not_found") => Problems.DocumentNotFound(),
         (_, "version_conflict") => Problems.Conflict("version_conflict", "Another version was added at the same time. Retry."),
+        (_, "invalid_state") => Problems.Conflict("invalid_state", "This is not possible at the document's current stage."),
+        (_, "concurrency") => Problems.Conflict("concurrency", "The document was changed by someone else. Reload and try again."),
         (_, "scanner_unavailable") => Results.Problem(statusCode: 503, type: "scanner_unavailable", title: "File scanning is not available."),
         _ => Results.Problem(statusCode: 422, type: "upload_rejected", title: "The file was rejected.",
                  extensions: new Dictionary<string, object?> { ["reason"] = r.Reason }),

@@ -4,6 +4,7 @@ using BplDocs.Domain.Access;
 using BplDocs.Domain.Documents;
 using BplDocs.Infrastructure.Audit;
 using BplDocs.Infrastructure.Persistence;
+using BplDocs.Infrastructure.Uploads;
 using Microsoft.EntityFrameworkCore;
 
 namespace BplDocs.Api.Endpoints;
@@ -22,6 +23,36 @@ public static class PhysicalEndpoints
         g.MapGet("/documents/{id:guid}/expected-signatories", ListSignersAsync);
         g.MapPost("/documents/{id:guid}/expected-signatories", AddSignerAsync);
         g.MapDelete("/documents/{id:guid}/expected-signatories/{sid:guid}", RemoveSignerAsync);
+        g.MapPost("/documents/{id:guid}/signed-scans", SubmitScanAsync);
+    }
+
+    // ---- signed scan ------------------------------------------------------------------------------------------
+
+    private static async Task<IResult> SubmitScanAsync(Guid id, HttpContext c, UploadService uploads, BplDocsDbContext db, IConfiguration cfg, CancellationToken ct)
+    {
+        var actor = c.Actor();
+        var facts = await db.LoadFactsAsync(id, ct);
+        if (facts is null || !DocumentAccessPolicy.CanView(actor, facts)) return Problems.DocumentNotFound();
+        if (!DocumentAccessPolicy.CanSubmitSignedScan(actor, facts)) return Problems.Forbidden("forbidden");
+
+        var key = DocumentCommandEndpoints.IdempotencyKey(c); if (key.Error is not null) return key.Error;
+        var form = await DocumentCommandEndpoints.ReadFormAsync(c, cfg, ct); if (form.Error is not null) return form.Error;
+        var upload = form.Form!.Files.GetFile("file");
+        if (upload is null || upload.Length == 0) return Problems.BadRequest("file_required", "A PDF file is required in the 'file' part.");
+        if (form.Form.Files.Count != 1) return Problems.BadRequest("single_file_required", "Exactly one file is accepted.");
+        if (upload.Length > DocumentCommandEndpoints.MaxBytes(cfg)) return DocumentCommandEndpoints.TooLarge();
+        if (!uint.TryParse(form.Form["expectedVersion"].ToString(), out var expectedVersion)) return Problems.Validation(("expectedVersion", "required"));
+
+        var r = await uploads.SubmitSignedScanAsync(actor.UserId, id, expectedVersion, key.Value!, upload.FileName,
+            await DocumentCommandEndpoints.ReadAllAsync(upload, ct), c.CorrelationId(), ct);
+        var body = new { submissionId = r.SubmissionId, scanFileId = r.ScanFileId };
+        return r.Outcome switch
+        {
+            UploadOutcome.Created => Results.Created($"/api/v1/documents/{id}/physical", body),
+            UploadOutcome.Replayed => Results.Ok(body),
+            _ when r.Reason == "filename" => Problems.Validation(("file", "invalid")),
+            _ => DocumentCommandEndpoints.MapFailure(new UploadResult(r.Outcome, id, null, r.Reason)),
+        };
     }
 
     internal static async Task<List<SignerDto>> SignersAsync(BplDocsDbContext db, Guid documentId, CancellationToken ct)

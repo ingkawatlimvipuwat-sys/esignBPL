@@ -14,6 +14,7 @@ public enum UploadOutcome { Created, Replayed, KeyConflict, Rejected }
 
 /// Reason is a stable code. For metadata problems Reason is "invalid_metadata" and Field names the offending input.
 public sealed record UploadResult(UploadOutcome Outcome, Guid DocumentId, Guid? VersionId, string? Reason, string? Field = null);
+public sealed record SignedScanResult(UploadOutcome Outcome, Guid? SubmissionId, Guid? ScanFileId, string? Reason);
 
 public sealed record RegisterCommand(
     string IdempotencyKey, string Title, string? Description, Guid DepartmentId, Guid TypeId,
@@ -101,8 +102,10 @@ public sealed class UploadService(BplDocsDbContext ctx, IFileStore store, IMalwa
         var requestHash = RequestHash("version", pdf, documentId, cleanName);
         var replay = await CheckIdempotencyAsync(userId, idempotencyKey, requestHash, ct);
         if (replay is not null) return replay;
-        if (!await ctx.Documents.AnyAsync(d => d.Id == documentId, ct))
-            return new UploadResult(UploadOutcome.Rejected, documentId, null, "document_not_found");
+        var head = await ctx.Documents.AsNoTracking().Where(d => d.Id == documentId).Select(d => new { d.Status, d.VerificationState }).SingleOrDefaultAsync(ct);
+        if (head is null) return new UploadResult(UploadOutcome.Rejected, documentId, null, "document_not_found");
+        // A completed paper record is final: new content needs a new document (Stage 2). Waiting states restart signing.
+        if (head.Status == DocumentStatus.Completed) return new UploadResult(UploadOutcome.Rejected, documentId, null, "invalid_state");
 
         var fileId = Guid.NewGuid();
         var versionId = Guid.NewGuid();
@@ -120,6 +123,13 @@ public sealed class UploadService(BplDocsDbContext ctx, IFileStore store, IMalwa
             var next = (await ctx.DocumentVersions.Where(v => v.DocumentId == documentId).MaxAsync(v => (int?)v.Number, ct) ?? 0) + 1;
             ctx.DocumentVersions.Add(NewVersion(documentId, versionId, next, userId, fileId, finalKey, cleanName, stored, inspection));
             AddText(fileId, text);
+            var doc = await ctx.Documents.SingleAsync(d => d.Id == documentId, ct);
+            var restart = PhysicalWorkflow.Next(doc.Status, doc.VerificationState, PhysicalAction.NewVersion);
+            if (restart.Error is null && restart.Status != doc.Status)
+            {
+                AuditWriter.Record(ctx, userId, "physical.restarted", documentId, correlationId, new { version = next, from = doc.Status.ToString(), to = restart.Status.ToString() });
+                doc.Status = restart.Status;
+            }
             ctx.IdempotencyRecords.Add(new IdempotencyRecord { UserId = userId, Key = idempotencyKey, RequestHash = requestHash, ResultDocumentId = documentId, ResultVersionId = versionId });
             AuditWriter.Record(ctx, userId, "document.version_added", documentId, correlationId, new { version = next, sha256 = stored.Sha256 }, "DocumentVersionAdded", versionId);
             await ctx.SaveChangesAsync(ct);
@@ -145,6 +155,92 @@ public sealed class UploadService(BplDocsDbContext ctx, IFileStore store, IMalwa
         }
         await DeleteQuarantineQuietlyAsync(fileId);
         return new UploadResult(UploadOutcome.Created, documentId, versionId, null);
+    }
+
+    // ---- signed scan (Stage 2) ---------------------------------------------------------------------------------
+
+    /// Stores a signed scan of the current version through the same quarantine/scan/validation pipeline and moves the document
+    /// to AwaitingVerification in one transaction, guarded by the document's concurrency token. Never verifies anything.
+    public async Task<SignedScanResult> SubmitSignedScanAsync(Guid userId, Guid documentId, uint expectedVersion, string idempotencyKey, string filename, byte[] pdf,
+        string correlationId, CancellationToken ct)
+    {
+        RequireKey(idempotencyKey);
+        var cleanName = CleanFilename(filename);
+        if (cleanName is null) return new SignedScanResult(UploadOutcome.Rejected, null, null, "filename");
+        var requestHash = RequestHash("signed-scan", pdf, documentId, cleanName);
+        var replay = await CheckIdempotencyAsync(userId, idempotencyKey, requestHash, ct);
+        if (replay is not null) return await ScanReplayAsync(userId, idempotencyKey, replay);
+
+        var head = await ctx.Documents.AsNoTracking().Where(d => d.Id == documentId).Select(d => new { d.Status, d.VerificationState }).SingleOrDefaultAsync(ct);
+        if (head is null) return new SignedScanResult(UploadOutcome.Rejected, null, null, "document_not_found");
+        if (PhysicalWorkflow.Next(head.Status, head.VerificationState, PhysicalAction.SubmitScan).Error is { } early)
+            return new SignedScanResult(UploadOutcome.Rejected, null, null, early);   // checked again inside the transaction
+
+        var fileId = Guid.NewGuid();
+        var (inspection, rejection) = await QuarantineAndValidateAsync(fileId, pdf, ct);
+        if (rejection is not null) return new SignedScanResult(UploadOutcome.Rejected, null, null, rejection);
+        var versionId = await ctx.DocumentVersions.AsNoTracking().Where(v => v.DocumentId == documentId)
+            .OrderByDescending(v => v.Number).Select(v => v.Id).FirstAsync(ct);
+        var finalKey = StorageKeys.Final(documentId, versionId, fileId, ".pdf");
+        var stored = await PromoteAsync(fileId, finalKey, pdf, ct);
+        var (text, hasText) = ExtractText(pdf, inspection);
+
+        var before = SnapshotTracked();
+        await using var tx = await ctx.Database.BeginTransactionAsync(ct);
+        var submissionId = Guid.NewGuid();
+        try
+        {
+            var doc = await ctx.Documents.SingleAsync(d => d.Id == documentId, ct);
+            ctx.Entry(doc).Property(d => d.Version).OriginalValue = expectedVersion;
+            var next = PhysicalWorkflow.Next(doc.Status, doc.VerificationState, PhysicalAction.SubmitScan);
+            if (next.Error is not null) { await AbortAsync(tx, before); await DeleteQuarantineQuietlyAsync(fileId); return new SignedScanResult(UploadOutcome.Rejected, null, null, next.Error); }
+            doc.Status = next.Status;
+            ctx.FileArtifacts.Add(new FileArtifact
+            {
+                Id = fileId, VersionId = versionId, Role = FileRole.SignedScan, StorageKey = finalKey, OriginalFilename = cleanName,
+                SizeBytes = stored.SizeBytes, Sha256 = stored.Sha256, Status = FileStatus.Ready, PageCount = inspection.PageCount,
+                HasExtractableText = hasText, UploadedBy = userId, ReceivedAt = clock.GetUtcNow(),
+            });
+            AddText(fileId, text);
+            ctx.PhysicalSubmissions.Add(new PhysicalSubmission
+            {
+                Id = submissionId, DocumentId = documentId, VersionId = versionId, ScanFileId = fileId, SubmittedBy = userId,
+                SubmittedAt = clock.GetUtcNow(), IdempotencyKey = idempotencyKey,
+            });
+            ctx.IdempotencyRecords.Add(new IdempotencyRecord { UserId = userId, Key = idempotencyKey, RequestHash = requestHash, ResultDocumentId = documentId, ResultVersionId = versionId });
+            AuditWriter.Record(ctx, userId, "physical.scan_submitted", documentId, correlationId,
+                new { submissionId, sha256 = stored.Sha256, bytes = stored.SizeBytes, status = next.Status.ToString() }, "PhysicalScanSubmitted", versionId);
+            await ctx.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await AbortAsync(tx, before);
+            await DeleteQuarantineQuietlyAsync(fileId);
+            return new SignedScanResult(UploadOutcome.Rejected, null, null, "concurrency");   // the promoted file is an orphan for the reconciler
+        }
+        catch (DbUpdateException ex) when (IsIdempotencyConflict(ex))
+        {
+            await AbortAsync(tx, before);
+            await DeleteQuarantineQuietlyAsync(fileId);
+            return await ScanReplayAsync(userId, idempotencyKey, await ReadBackAsync(userId, idempotencyKey, requestHash, ex, ct));
+        }
+        catch
+        {
+            await AbortAsync(tx, before);
+            throw;
+        }
+        await DeleteQuarantineQuietlyAsync(fileId);
+        return new SignedScanResult(UploadOutcome.Created, submissionId, fileId, null);
+    }
+
+    private async Task<SignedScanResult> ScanReplayAsync(Guid userId, string key, UploadResult replay)
+    {
+        if (replay.Outcome != UploadOutcome.Replayed) return new SignedScanResult(replay.Outcome, null, null, replay.Reason);
+        var sub = await ctx.PhysicalSubmissions.AsNoTracking().SingleOrDefaultAsync(s => s.SubmittedBy == userId && s.IdempotencyKey == key);
+        return sub is null
+            ? new SignedScanResult(UploadOutcome.KeyConflict, null, null, "idempotency_key_reused")   // key was used for another kind of upload
+            : new SignedScanResult(UploadOutcome.Replayed, sub.Id, sub.ScanFileId, null);
     }
 
     // ---- validation -------------------------------------------------------------------------------------------
