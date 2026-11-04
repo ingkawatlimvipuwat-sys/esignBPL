@@ -103,7 +103,7 @@ public static class PhysicalEndpoints
         return (true, null);
     }
 
-    private static async Task<bool> OtherCheckerExistsAsync(BplDocsDbContext db, Guid except, DocumentAccessFacts facts, CancellationToken ct)
+    internal static async Task<bool> OtherCheckerExistsAsync(BplDocsDbContext db, Guid except, DocumentAccessFacts facts, CancellationToken ct)
     {
         var roles = await db.Roles.AsNoTracking().Where(r => r.IsEnabled).ToListAsync(ct);
         var deptAdminRoles = roles.Where(r => r.Capabilities.Contains(BplDocs.Domain.Organization.Capability.AdministerDepartment)).Select(r => r.Id).ToList();

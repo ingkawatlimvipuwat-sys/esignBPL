@@ -50,8 +50,8 @@ public static class DocumentQueryEndpoints
             switch (status)
             {
                 case null or "" or "all": filtered = mine; break;
-                case "notFinished": filtered = mine.Where(d => d.Status == DocumentStatus.Draft); break;
-                case "finished": filtered = mine.Where(d => d.Status == DocumentStatus.Registered || d.Status == DocumentStatus.Cancelled); break;
+                case "notFinished": filtered = mine.Where(d => NotFinished.Contains(d.Status)); break;
+                case "finished": filtered = mine.Where(d => !NotFinished.Contains(d.Status)); break;
                 default:
                     if (!Enum.TryParse<DocumentStatus>(status, ignoreCase: false, out var st) || !Enum.IsDefined(st))
                         return Problems.BadRequest("invalid_status", "Unknown status filter.");
@@ -59,17 +59,31 @@ public static class DocumentQueryEndpoints
             }
             var (page, error) = await ListAsync(db, filtered, new DocumentListQuery(null, null, null, null, null, null, null, null, null, null, null, p.Page, p.PageSize, "createdAt_desc"), ct, applyFilters: false);
             if (error is not null) return error;
-            var notFinished = await mine.CountAsync(d => d.Status == DocumentStatus.Draft, ct);
+            var notFinished = await mine.CountAsync(d => NotFinished.Contains(d.Status), ct);
             var all = await mine.CountAsync(ct);
             return Results.Ok(new MyRequestsPage(page!.Items, page.Total, page.Page, page.PageSize, new RequestCounts(notFinished, all - notFinished, all)));
         });
 
         g.MapGet("/my/actions", async (HttpContext c, BplDocsDbContext db, CancellationToken ct) =>
             Results.Ok(await ActionsAsync(db, c.Actor(), ct)));
+
+        // Cover-sheet QR target: the reference resolves only for people who may view; everything else is the same neutral 404.
+        g.MapGet("/documents/by-reference/{reference}", async (string reference, HttpContext c, BplDocsDbContext db, CancellationToken ct) =>
+        {
+            if (reference.Length > 40) return Problems.DocumentNotFound();
+            var norm = reference.Trim().ToUpperInvariant();
+            var id = await db.Documents.AsNoTracking().Where(d => d.Reference == norm).Select(d => (Guid?)d.Id).SingleOrDefaultAsync(ct);
+            if (id is null || await db.LoadFactsAsync(id.Value, ct) is not { } facts || !DocumentAccessPolicy.CanView(c.Actor(), facts))
+                return Problems.DocumentNotFound();
+            return Results.Ok(new { id });
+        });
     }
 
     public sealed record PagingQuery(int Page = 1, int PageSize = 25);
-    /// notFinished = Draft; finished = Registered or Cancelled. Counts ignore the status filter.
+    /// Still needs someone's work. Registered (Stage 1 records; Electronic until Stage 3), Completed and Cancelled count as finished.
+    private static readonly DocumentStatus[] NotFinished =
+        [DocumentStatus.Draft, DocumentStatus.AwaitingSignatures, DocumentStatus.AwaitingVerification, DocumentStatus.ReturnedForCorrection];
+    /// notFinished = NotFinished statuses; finished = everything else. Counts ignore the status filter.
     public sealed record RequestCounts(int NotFinished, int Finished, int All);
     public sealed record MyRequestsPage(List<DocumentListItem> Items, int Total, int Page, int PageSize, RequestCounts Counts);
 
@@ -284,6 +298,42 @@ public static class DocumentQueryEndpoints
             items.AddRange(requests.Select(r => new ActionItem("exclusion_request", r.DocumentId, docs[r.DocumentId].Reference, docs[r.DocumentId].Title,
                 r.RequestedAt, r.Id, r.Reason, names.GetValueOrDefault(r.RequestedBy), names.GetValueOrDefault(r.TargetUserId))));
         }
-        return new ActionsResponse(items, draftsTruncated || requestsTruncated);
+        var paperTruncated = await PaperActionsAsync(db, actor, items, ct);
+        return new ActionsResponse(items, draftsTruncated || requestsTruncated || paperTruncated);
+    }
+
+    /// Stage 2 work for paper admins (department admins of the document's department, records administrators who can view):
+    /// waiting for signatures, scans to verify (not one's own upload while another checker exists, D-037 Q1), returned for correction.
+    private static async Task<bool> PaperActionsAsync(BplDocsDbContext db, Actor actor, List<ActionItem> items, CancellationToken ct)
+    {
+        var records = actor.Has(Capability.RecordsAdministration);
+        var adminDepts = actor.AdminDepartmentIds.ToList();
+        if (!records && adminDepts.Count == 0) return false;
+        var waiting = new[] { DocumentStatus.AwaitingSignatures, DocumentStatus.AwaitingVerification, DocumentStatus.ReturnedForCorrection };
+        var rows = await db.Documents.AsNoTracking().VisibleTo(actor)
+            .Where(d => waiting.Contains(d.Status) && (records || adminDepts.Contains(d.DepartmentId)))
+            .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id).Take(ActionCandidateLimit + 1)
+            .Select(d => new { d.Id, d.Reference, d.Title, d.CreatedAt, d.Status }).ToListAsync(ct);
+        var truncated = rows.Count > ActionCandidateLimit;
+        foreach (var d in rows.Take(ActionCandidateLimit))
+        {
+            if (await db.LoadFactsAsync(d.Id, ct) is not { } facts || !DocumentAccessPolicy.CanVerifyPhysical(actor, facts)) continue;
+            var kind = d.Status switch
+            {
+                DocumentStatus.AwaitingSignatures => "awaiting_signatures",
+                DocumentStatus.ReturnedForCorrection => "returned_for_correction",
+                _ => "verify_scan",
+            };
+            var since = d.CreatedAt;
+            if (kind == "verify_scan")
+            {
+                var latest = await db.PhysicalSubmissions.AsNoTracking().Where(s => s.DocumentId == d.Id)
+                    .OrderByDescending(s => s.SubmittedAt).ThenByDescending(s => s.Id).FirstAsync(ct);
+                if (latest.SubmittedBy == actor.UserId && await PhysicalEndpoints.OtherCheckerExistsAsync(db, actor.UserId, facts, ct)) continue;
+                since = latest.SubmittedAt;
+            }
+            items.Add(new ActionItem(kind, d.Id, d.Reference, d.Title, since, null, null, null, null));
+        }
+        return truncated;
     }
 }
