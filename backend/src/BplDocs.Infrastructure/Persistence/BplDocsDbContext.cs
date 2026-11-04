@@ -26,6 +26,11 @@ public sealed class BplDocsDbContext(DbContextOptions<BplDocsDbContext> options)
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
     public DbSet<ReferenceCounter> ReferenceCounters => Set<ReferenceCounter>();
+    public DbSet<ExpectedSignatory> ExpectedSignatories => Set<ExpectedSignatory>();
+    public DbSet<PhysicalSubmission> PhysicalSubmissions => Set<PhysicalSubmission>();
+    public DbSet<PhysicalVerification> PhysicalVerifications => Set<PhysicalVerification>();
+    public DbSet<ImportFacts> ImportFacts => Set<ImportFacts>();
+    public DbSet<CustodyEvent> CustodyEvents => Set<CustodyEvent>();
 
     public static BplDocsDbContext Create(string connectionString) =>
         new((DbContextOptions<BplDocsDbContext>)Configure(new DbContextOptionsBuilder<BplDocsDbContext>(), connectionString).Options);

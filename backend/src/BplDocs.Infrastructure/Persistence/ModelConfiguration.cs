@@ -64,6 +64,70 @@ internal static class ModelConfiguration
         b.Entity<OutboxMessage>(e => { e.HasKey(x => x.Id); e.Property(x => x.PayloadJson).HasColumnType("jsonb");
             e.HasIndex(x => x.ProcessedAt); });
         b.Entity<IdempotencyRecord>(e => e.HasKey(x => new { x.UserId, x.Key }));
+
+        // ---- Stage 2: paper signing -----------------------------------------------------------------------------
+        b.Entity<Document>(e => { e.Property(x => x.CurrentCustodian).HasMaxLength(200); e.Property(x => x.CurrentPaperLocation).HasMaxLength(200); });
+        b.Entity<ExpectedSignatory>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.DocumentId);
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.ExternalName).HasMaxLength(200);
+            e.Property(x => x.ExternalOrganisation).HasMaxLength(200);
+            e.Property(x => x.Position).HasMaxLength(100);
+            // Exactly one of: a company person, or an outsider with a non-blank name (D-037 Q3).
+            e.ToTable(t => t.HasCheckConstraint("ck_expected_signatories_person_xor_name",
+                "(user_id IS NOT NULL) <> (external_name IS NOT NULL AND btrim(external_name) <> '')"));
+        });
+        b.Entity<PhysicalSubmission>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.DocumentId);
+            e.HasIndex(x => new { x.SubmittedBy, x.IdempotencyKey }).IsUnique();
+            e.Property(x => x.IdempotencyKey).HasMaxLength(100);
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DocumentVersion>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<FileArtifact>().WithMany().HasForeignKey(x => x.ScanFileId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.SubmittedBy).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<PhysicalVerification>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.DocumentId);
+            e.Property(x => x.ChecksJson).HasColumnType("jsonb");
+            e.Property(x => x.SignatoriesJson).HasColumnType("jsonb");
+            e.Property(x => x.Custodian).HasMaxLength(200);
+            e.Property(x => x.Location).HasMaxLength(200);
+            e.Property(x => x.Reason).HasMaxLength(1000);
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DocumentVersion>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<PhysicalSubmission>().WithMany().HasForeignKey(x => x.SubmissionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.CheckerId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<ImportFacts>(e =>
+        {
+            e.HasKey(x => x.DocumentId);
+            e.HasOne<Document>().WithOne().HasForeignKey<ImportFacts>(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.StatedSignatories).HasColumnType("text[]");
+            e.Property(x => x.Custodian).HasMaxLength(200);
+            e.Property(x => x.Location).HasMaxLength(200);
+            // Unknown stays explicitly unknown (I5): a date or the unknown flag, never both or neither; no names when unknown.
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("ck_import_facts_date_xor_unknown", "(signing_date IS NULL) = signing_date_unknown");
+                t.HasCheckConstraint("ck_import_facts_signatories_unknown_empty", "NOT (signatories_unknown AND cardinality(stated_signatories) > 0)");
+            });
+        });
+        b.Entity<CustodyEvent>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.DocumentId);
+            e.Property(x => x.Custodian).HasMaxLength(200);
+            e.Property(x => x.Location).HasMaxLength(200);
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.RecordedBy).OnDelete(DeleteBehavior.Restrict);
+        });
         b.Entity<ReferenceCounter>(e => { e.HasKey(x => x.Year); e.Property(x => x.Year).ValueGeneratedNever(); });
     }
 }

@@ -177,6 +177,53 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                     b.ToTable("outbox_messages", (string)null);
                 });
 
+            modelBuilder.Entity("BplDocs.Domain.Documents.CustodyEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Custodian")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("custodian");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<string>("Location")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("location");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<Guid>("RecordedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recorded_by");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("integer")
+                        .HasColumnName("source");
+
+                    b.HasKey("Id")
+                        .HasName("pk_custody_events");
+
+                    b.HasIndex("DocumentId")
+                        .HasDatabaseName("ix_custody_events_document_id");
+
+                    b.HasIndex("RecordedBy")
+                        .HasDatabaseName("ix_custody_events_recorded_by");
+
+                    b.ToTable("custody_events", (string)null);
+                });
+
             modelBuilder.Entity("BplDocs.Domain.Documents.Document", b =>
                 {
                     b.Property<Guid>("Id")
@@ -195,6 +242,16 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CreatorId")
                         .HasColumnType("uuid")
                         .HasColumnName("creator_id");
+
+                    b.Property<string>("CurrentCustodian")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("current_custodian");
+
+                    b.Property<string>("CurrentPaperLocation")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("current_paper_location");
 
                     b.Property<Guid>("DepartmentId")
                         .HasColumnType("uuid")
@@ -246,6 +303,10 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("TypeId")
                         .HasColumnType("uuid")
                         .HasColumnName("type_id");
+
+                    b.Property<int>("VerificationState")
+                        .HasColumnType("integer")
+                        .HasColumnName("verification_state");
 
                     b.Property<uint>("Version")
                         .IsConcurrencyToken()
@@ -421,6 +482,71 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                     b.ToTable("exclusion_requests", (string)null);
                 });
 
+            modelBuilder.Entity("BplDocs.Domain.Documents.ExpectedSignatory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<string>("ExternalName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("external_name");
+
+                    b.Property<string>("ExternalOrganisation")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("external_organisation");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer")
+                        .HasColumnName("order");
+
+                    b.Property<string>("Position")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("position");
+
+                    b.Property<DateTimeOffset?>("RemovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("removed_at");
+
+                    b.Property<Guid?>("RemovedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("removed_by");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_expected_signatories");
+
+                    b.HasIndex("DocumentId")
+                        .HasDatabaseName("ix_expected_signatories_document_id");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_expected_signatories_user_id");
+
+                    b.ToTable("expected_signatories", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_expected_signatories_person_xor_name", "(user_id IS NOT NULL) <> (external_name IS NOT NULL AND btrim(external_name) <> '')");
+                        });
+                });
+
             modelBuilder.Entity("BplDocs.Domain.Documents.FileArtifact", b =>
                 {
                     b.Property<Guid>("Id")
@@ -494,6 +620,182 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_file_artifacts_version_id");
 
                     b.ToTable("file_artifacts", (string)null);
+                });
+
+            modelBuilder.Entity("BplDocs.Domain.Documents.ImportFacts", b =>
+                {
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<string>("Custodian")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("custodian");
+
+                    b.Property<string>("Location")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("location");
+
+                    b.Property<bool>("SignatoriesUnknown")
+                        .HasColumnType("boolean")
+                        .HasColumnName("signatories_unknown");
+
+                    b.Property<DateOnly?>("SigningDate")
+                        .HasColumnType("date")
+                        .HasColumnName("signing_date");
+
+                    b.Property<bool>("SigningDateUnknown")
+                        .HasColumnType("boolean")
+                        .HasColumnName("signing_date_unknown");
+
+                    b.PrimitiveCollection<List<string>>("StatedSignatories")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("stated_signatories");
+
+                    b.HasKey("DocumentId")
+                        .HasName("pk_import_facts");
+
+                    b.ToTable("import_facts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_import_facts_date_xor_unknown", "(signing_date IS NULL) = signing_date_unknown");
+
+                            t.HasCheckConstraint("ck_import_facts_signatories_unknown_empty", "NOT (signatories_unknown AND cardinality(stated_signatories) > 0)");
+                        });
+                });
+
+            modelBuilder.Entity("BplDocs.Domain.Documents.PhysicalSubmission", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<Guid>("ScanFileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("scan_file_id");
+
+                    b.Property<DateTimeOffset>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<Guid>("SubmittedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submitted_by");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_physical_submissions");
+
+                    b.HasIndex("DocumentId")
+                        .HasDatabaseName("ix_physical_submissions_document_id");
+
+                    b.HasIndex("ScanFileId")
+                        .HasDatabaseName("ix_physical_submissions_scan_file_id");
+
+                    b.HasIndex("VersionId")
+                        .HasDatabaseName("ix_physical_submissions_version_id");
+
+                    b.HasIndex("SubmittedBy", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_physical_submissions_submitted_by_idempotency_key");
+
+                    b.ToTable("physical_submissions", (string)null);
+                });
+
+            modelBuilder.Entity("BplDocs.Domain.Documents.PhysicalVerification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CheckedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("checked_at");
+
+                    b.Property<Guid>("CheckerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("checker_id");
+
+                    b.Property<string>("ChecksJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("checks_json");
+
+                    b.Property<string>("Custodian")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("custodian");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<string>("Location")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("location");
+
+                    b.Property<int>("Outcome")
+                        .HasColumnType("integer")
+                        .HasColumnName("outcome");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("SignatoriesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("signatories_json");
+
+                    b.Property<Guid?>("SubmissionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submission_id");
+
+                    b.Property<bool>("VerifiedByUploader")
+                        .HasColumnType("boolean")
+                        .HasColumnName("verified_by_uploader");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_physical_verifications");
+
+                    b.HasIndex("CheckerId")
+                        .HasDatabaseName("ix_physical_verifications_checker_id");
+
+                    b.HasIndex("DocumentId")
+                        .HasDatabaseName("ix_physical_verifications_document_id");
+
+                    b.HasIndex("SubmissionId")
+                        .HasDatabaseName("ix_physical_verifications_submission_id");
+
+                    b.HasIndex("VersionId")
+                        .HasDatabaseName("ix_physical_verifications_version_id");
+
+                    b.ToTable("physical_verifications", (string)null);
                 });
 
             modelBuilder.Entity("BplDocs.Domain.Documents.SavedView", b =>
@@ -807,6 +1109,23 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_access_entries_documents_document_id");
                 });
 
+            modelBuilder.Entity("BplDocs.Domain.Documents.CustodyEvent", b =>
+                {
+                    b.HasOne("BplDocs.Domain.Documents.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_custody_events_documents_document_id");
+
+                    b.HasOne("BplDocs.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("RecordedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_custody_events_users_recorded_by");
+                });
+
             modelBuilder.Entity("BplDocs.Domain.Documents.Document", b =>
                 {
                     b.HasOne("BplDocs.Domain.Organization.User", null)
@@ -848,6 +1167,22 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_document_versions_documents_document_id");
                 });
 
+            modelBuilder.Entity("BplDocs.Domain.Documents.ExpectedSignatory", b =>
+                {
+                    b.HasOne("BplDocs.Domain.Documents.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_expected_signatories_documents_document_id");
+
+                    b.HasOne("BplDocs.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_expected_signatories_users_user_id");
+                });
+
             modelBuilder.Entity("BplDocs.Domain.Documents.FileArtifact", b =>
                 {
                     b.HasOne("BplDocs.Domain.Documents.DocumentVersion", null)
@@ -856,6 +1191,77 @@ namespace BplDocs.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_file_artifacts_document_versions_version_id");
+                });
+
+            modelBuilder.Entity("BplDocs.Domain.Documents.ImportFacts", b =>
+                {
+                    b.HasOne("BplDocs.Domain.Documents.Document", null)
+                        .WithOne()
+                        .HasForeignKey("BplDocs.Domain.Documents.ImportFacts", "DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_facts_documents_document_id");
+                });
+
+            modelBuilder.Entity("BplDocs.Domain.Documents.PhysicalSubmission", b =>
+                {
+                    b.HasOne("BplDocs.Domain.Documents.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_physical_submissions_documents_document_id");
+
+                    b.HasOne("BplDocs.Domain.Documents.FileArtifact", null)
+                        .WithMany()
+                        .HasForeignKey("ScanFileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_physical_submissions_file_artifacts_scan_file_id");
+
+                    b.HasOne("BplDocs.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("SubmittedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_physical_submissions_users_submitted_by");
+
+                    b.HasOne("BplDocs.Domain.Documents.DocumentVersion", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_physical_submissions_document_versions_version_id");
+                });
+
+            modelBuilder.Entity("BplDocs.Domain.Documents.PhysicalVerification", b =>
+                {
+                    b.HasOne("BplDocs.Domain.Organization.User", null)
+                        .WithMany()
+                        .HasForeignKey("CheckerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_physical_verifications_users_checker_id");
+
+                    b.HasOne("BplDocs.Domain.Documents.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_physical_verifications_documents_document_id");
+
+                    b.HasOne("BplDocs.Domain.Documents.PhysicalSubmission", null)
+                        .WithMany()
+                        .HasForeignKey("SubmissionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_physical_verifications_physical_submissions_submission_id");
+
+                    b.HasOne("BplDocs.Domain.Documents.DocumentVersion", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_physical_verifications_document_versions_version_id");
                 });
 
             modelBuilder.Entity("BplDocs.Infrastructure.Persistence.DocumentPageText", b =>
