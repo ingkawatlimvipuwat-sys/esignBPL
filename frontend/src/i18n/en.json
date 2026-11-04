@@ -32,7 +32,9 @@
     "registerDocument": "Register document",
     "viewDocument": "View document",
     "confirmRegistration": "Review & confirm",
-    "reviewRequest": "Review request"
+    "reviewRequest": "Review request",
+    "verifyScan": "Check the scan",
+    "openDocument": "Open"
   },
   "myActions": {
     "title": "My actions",
@@ -45,7 +47,12 @@
     "truncated": "More items exist than are shown. The oldest are listed first.",
     "confirmMeta": "Draft registered {{when}} · waiting for confirmation",
     "exclusionMeta": "{{by}} asks to exclude {{target}}",
-    "reason": "Reason: {{reason}}"
+    "reason": "Reason: {{reason}}",
+    "toVerify": "To check",
+    "paperWaiting": "Paper in progress",
+    "verifyMeta": "Signed scan uploaded {{when}}",
+    "awaitingMeta": "Waiting for paper signatures",
+    "returnedMeta": "Returned for correction — upload a corrected scan"
   },
   "myRequests": {
     "title": "My requests",
@@ -101,7 +108,11 @@
   "status": {
     "Draft": "Draft",
     "Registered": "Registered",
-    "Cancelled": "Cancelled"
+    "Cancelled": "Cancelled",
+    "AwaitingSignatures": "Waiting for signatures",
+    "AwaitingVerification": "Waiting for check",
+    "ReturnedForCorrection": "Returned for correction",
+    "Completed": "Completed"
   },
   "classification": {
     "GeneralInternal": "General internal",
@@ -295,7 +306,7 @@
       "NoneDesc": "The department administrator decides the signing method later.",
       "AlreadySigned": "Already signed (historical import)",
       "AlreadySignedDesc": "The document was signed on paper before. It is recorded as an imported record.",
-      "later": "Physical-signature and electronic-signing workflows arrive in a later release."
+      "later": "The department administrator chooses Electronic or Physical when confirming. Paper documents get a printable cover sheet and a signed-scan check."
     },
     "access": {
       "legend": "4 · Who can access it?",
@@ -350,6 +361,16 @@
       "alreadyRegisteredNoId": "This upload was already registered. Check My requests.",
       "openIt": "Open it",
       "myRequests": "Go to My requests"
+    },
+    "import": {
+      "legend": "About the signed original",
+      "signingDate": "Signing date",
+      "dateUnknown": "Signing date unknown",
+      "signers": "Who signed (one name per line)",
+      "signersUnknown": "Signers unknown",
+      "custodian": "Who holds the paper original",
+      "location": "Where it is kept",
+      "help": "Only enter what you know. Tick “unknown” rather than guessing; the upload date is never used as the signing date."
     }
   },
   "principal": {
@@ -452,7 +473,14 @@
     "admin.restricted_role_denied": "Restricted role change refused",
     "admin.role_updated": "Role updated",
     "admin.user_activated": "User activated",
-    "admin.user_deactivated": "User deactivated"
+    "admin.user_deactivated": "User deactivated",
+    "physical.signatory_added": "Signer added",
+    "physical.signatory_removed": "Signer removed",
+    "physical.scan_submitted": "Signed scan uploaded",
+    "physical.verified": "Scan checked and verified",
+    "physical.returned": "Returned for correction",
+    "physical.custody_recorded": "Paper location updated",
+    "physical.restarted": "New version: signing starts again"
   },
   "admin": {
     "subtitle": "Document types, roles, departments, people and the change log.",
@@ -556,5 +584,126 @@
       "self_assignment": "You cannot give this role to yourself. Ask another authorised person."
     },
     "subtitleAssigner": "Assign or remove the MD role."
+  },
+  "paper": {
+    "title": "Paper signing",
+    "steps": {
+      "signers": "Signers listed",
+      "signed": "Signed on paper",
+      "checked": "Checked"
+    },
+    "stepLabel": "Progress",
+    "signers": "Who needs to sign",
+    "signersHelp": "List everyone who must sign the paper. Listing someone does not give them access to the document.",
+    "signersHelpDraft": "If this will be signed on paper, list who needs to sign. You can also leave this to the department admin.",
+    "noSigners": "No one listed yet.",
+    "addPerson": "Person in the company",
+    "addOutsider": "Someone outside the company",
+    "outsiderName": "Name",
+    "outsiderOrg": "Organisation (optional)",
+    "position": "Position (optional)",
+    "add": "Add",
+    "remove": "Remove",
+    "removeNamed": "Remove {{name}}",
+    "outsider": "Outside the company",
+    "needSigners": "Add at least one person who needs to sign before confirming as Physical.",
+    "waitingSignatures": "Print the cover sheet, attach it to the paper, and collect the signatures. Then upload the signed scan.",
+    "printCover": "Print cover sheet",
+    "uploadScan": "Upload signed scan",
+    "uploadCorrected": "Upload corrected scan",
+    "chooseScan": "Signed scan (PDF)",
+    "uploading": "Uploading…",
+    "uploaded": "Signed scan uploaded. It now needs to be checked.",
+    "waitingCheck": "The signed scan is waiting to be checked by a department administrator.",
+    "secondChecker": "You uploaded this scan, so another administrator needs to check it.",
+    "checkNow": "Check the scan",
+    "returned": "Returned for correction: {{reason}}",
+    "returnedBy": "Returned by {{name}}, {{when}}",
+    "verified": "Verified by {{name}}, {{when}}.",
+    "verifiedByUploader": "Checked by the person who uploaded it (no other checker was available).",
+    "importedNotVerified": "Imported — not verified. This record was filed from an existing signed paper document.",
+    "checkImport": "Check it now",
+    "paperAt": "Paper original",
+    "paperAtValue": "{{custodian}} · {{location}}",
+    "changeLocation": "Change",
+    "custodian": "Who holds the paper original",
+    "location": "Where it is kept",
+    "save": "Save",
+    "record": "Paper record (scans and checks)",
+    "scanN": "Scan {{n}} · version {{v}} · uploaded by {{name}}, {{when}}",
+    "checkRow": "{{outcome}} by {{name}}, {{when}}",
+    "outcome": {
+      "Verified": "Verified",
+      "Returned": "Returned"
+    },
+    "importFacts": "What is known about the signing",
+    "signingDate": "Signing date",
+    "signedBy": "Signed by",
+    "unknown": "Unknown",
+    "receivedNote": "The upload time shows when the system received the file, not when it was signed.",
+    "errors": {
+      "invalid_state": "This step is no longer possible. Reload the page.",
+      "concurrency": "Someone else changed this document. Reload and try again.",
+      "principal_excluded": "This person is excluded from the document and cannot be listed.",
+      "duplicate": "Already listed.",
+      "second_checker_required": "Another administrator must check a scan you uploaded.",
+      "stale_submission": "A newer scan was uploaded. Reload the page.",
+      "incomplete_checks": "Tick every check and mark every signer present, or return it for correction.",
+      "custody_required": "Say who holds the paper original and where it is kept.",
+      "reason_required": "Say what needs to be corrected.",
+      "stated_date_in_future": "A signing date cannot be in the future.",
+      "upload_rejected": "The file was rejected. Upload a clean, unprotected PDF.",
+      "scanner_unavailable": "File scanning is not available right now. Try again later.",
+      "status413": "The file is too large. Scan at a lower resolution.",
+      "status422": "Check the values and try again."
+    }
+  },
+  "verify": {
+    "title": "Check the signed scan",
+    "notice": "This is a visual check. It records what you saw; it does not prove who signed.",
+    "original": "Registered original",
+    "scan": "Signed scan",
+    "checks": "Checks",
+    "check": {
+      "all_pages_present": "All pages are present",
+      "matches_registered_original": "The scan matches the registered original",
+      "legible": "The scan is clear and readable",
+      "no_unexplained_changes": "No unexplained changes or crossings-out"
+    },
+    "signers": "Signatures",
+    "present": "Signed",
+    "missing": "Missing",
+    "statedDate": "Date written by the signature (leave empty if none)",
+    "paper": "Paper original",
+    "markVerified": "Mark verified",
+    "returnTitle": "Something is wrong?",
+    "returnHelp": "Return it for correction. Say what is wrong; the admin fixes the paper and uploads a new scan.",
+    "reason": "What needs to be corrected",
+    "returnSubmit": "Return for correction",
+    "back": "Back to document",
+    "cannot": "There is nothing to check for this document right now.",
+    "readyHint": "Mark verified becomes available when every check is ticked and every signer is marked signed."
+  },
+  "cover": {
+    "title": "Cover sheet",
+    "print": "Print",
+    "heading": "Paper signing cover sheet",
+    "instructions": "Keep this sheet with the paper document. After signing, the department admin scans the signed pages and uploads them.",
+    "qrNote": "Scanning the code opens the document only after sign-in, and only for people allowed to see it.",
+    "printed": "Printed {{when}}",
+    "signers": "To be signed by",
+    "reference": "Reference",
+    "department": "Department"
+  },
+  "reference": {
+    "opening": "Opening document…"
+  },
+  "importErrors": {
+    "date_or_unknown": "Enter the signing date or tick “Signing date unknown”.",
+    "in_future": "The signing date cannot be in the future.",
+    "names_or_unknown": "Enter who signed or tick “Signers unknown”.",
+    "required": "Required.",
+    "too_long": "Too long.",
+    "invalid": "Check the names."
   }
 }

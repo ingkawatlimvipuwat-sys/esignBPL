@@ -14,6 +14,7 @@ import { formatDate, formatDateTime } from '../i18n/format'
 import { errorMessage } from '../lib/errors'
 import { AccessPanel } from './AccessPanel'
 import NotFoundPage from './NotFoundPage'
+import { PaperPanel, SignersEditor } from './PaperPanel'
 
 const CLASSIFICATIONS: Classification[] = ['GeneralInternal', 'DepartmentRestricted', 'Confidential', 'HighlyRestricted']
 type Tab = 'details' | 'activity' | 'versions' | 'access'
@@ -214,6 +215,7 @@ function ConfirmPanel({ d }: { d: DocumentDetail }) {
           <span>{alreadySigned ? t('detail.methodAlreadySigned') : t('detail.methodPhysicalOnly')}</span>
         </div>
       )}
+      {!alreadySigned && (method === 'Physical' || !choose) && <SignersEditor docId={d.id} canEdit help={t('paper.needSigners')} />}
       {changingOwner
         ? <PrincipalPicker label={t('detail.owner')} kinds={['User']} value={owner} onChange={setOwner} />
         : (
@@ -250,7 +252,8 @@ export default function DocumentDetailPage() {
   const d = q.data
   const th = i18n.language === 'th'
   const latest = d.versions.reduce<VersionDto | undefined>((m, v) => (!m || v.number > m.number ? v : m), undefined)
-  const file = latest?.files[0]
+  const file = latest?.files.find((f) => f.role === 'BasePdf') ?? latest?.files[0]
+  const paper = d.signatureMethod === 'Physical' || d.signatureMethod === 'AlreadySigned' || (d.status === 'Draft' && !d.permissions.canConfirm)
 
   return (
     <>
@@ -278,6 +281,7 @@ export default function DocumentDetailPage() {
       </header>
 
       {d.permissions.canConfirm && d.status === 'Draft' && <ConfirmPanel d={d} />}
+      {paper && <PaperPanel d={d} />}
       {adding && d.permissions.canAddVersion && <AddVersionPanel d={d} />}
 
       <div className="doc-body">

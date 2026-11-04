@@ -8,6 +8,9 @@ import MyRequestsPage from './pages/MyRequestsPage'
 import NotFoundPage from './pages/NotFoundPage'
 import RegisterDocumentPage from './pages/RegisterDocumentPage'
 import RegisterPage from './pages/RegisterPage'
+import CoverSheetPage from './pages/CoverSheetPage'
+import ReferencePage from './pages/ReferencePage'
+import VerifyScanPage from './pages/VerifyScanPage'
 
 export function AppRoutes({ me }: { me: Me }) {
   return (
@@ -18,6 +21,9 @@ export function AppRoutes({ me }: { me: Me }) {
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/register/new" element={<RegisterDocumentPage />} />
       <Route path="/documents/:id" element={<DocumentDetailPage />} />
+      <Route path="/documents/:id/verify" element={<VerifyScanPage />} />
+      <Route path="/documents/:id/cover-sheet" element={<CoverSheetPage />} />
+      <Route path="/r/:reference" element={<ReferencePage />} />
       <Route path="/admin/*" element={<AdminPage me={me} />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

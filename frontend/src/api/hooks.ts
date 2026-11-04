@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api, newIdempotencyKey } from './client'
 import type {
   AccessAdded, AccessView, ActionsResponse, ActivityItem, AddAccessRequest, ConfirmRequest, ConfirmedDocument, CreatedDocument, Decided, Department,
-  DocumentDetail, DocumentFilter, CreatedVersion, DocumentPage, DocumentTypeDto, EffectiveViewers, ExclusionRequestDto, Me, MyRequestsPage, Principal, RegisterDocumentRequest, SavedViewDto,
+  AddSignerRequest, DocumentDetail, DocumentFilter, PhysicalView, SignerDto, VerifyRequest, CreatedVersion, DocumentPage, DocumentTypeDto, EffectiveViewers, ExclusionRequestDto, Me, MyRequestsPage, Principal, RegisterDocumentRequest, SavedViewDto,
 } from './types'
 
 export const keys = {
@@ -13,6 +13,8 @@ export const keys = {
   access: (id: string) => ['document', id, 'access'] as const,
   effective: (id: string) => ['document', id, 'effective'] as const,
   exclusionRequests: (id: string) => ['document', id, 'exclusion-requests'] as const,
+  signers: (id: string) => ['document', id, 'signers'] as const,
+  physical: (id: string) => ['document', id, 'physical'] as const,
   myActions: ['my', 'actions'] as const,
   myRequests: ['my', 'requests'] as const,
   lookups: ['lookups'] as const,
@@ -165,3 +167,56 @@ export function usePrincipals(q: string) {
     staleTime: 30_000,
   })
 }
+
+// ---- Stage 2: paper signing ----
+
+export const useSigners = (id: string) => useQuery({ queryKey: keys.signers(id), queryFn: () => api<SignerDto[]>(`/documents/${id}/expected-signatories`) })
+export const usePhysical = (id: string, enabled = true) =>
+  useQuery({ queryKey: keys.physical(id), queryFn: () => api<PhysicalView>(`/documents/${id}/physical`), enabled })
+
+/** Everything that changes after a paper-signing step: the document, its history, signers, paper record and work lists. */
+function usePaperInvalidate(id: string) {
+  const qc = useQueryClient()
+  return () => {
+    void qc.invalidateQueries({ queryKey: ['document', id] })
+    void qc.invalidateQueries({ queryKey: keys.myActions })
+    void qc.invalidateQueries({ queryKey: keys.myRequests })
+    void qc.invalidateQueries({ queryKey: ['documents'] })
+  }
+}
+
+export function useAddSigner(id: string) {
+  const done = usePaperInvalidate(id)
+  return useMutation({ mutationFn: (body: AddSignerRequest) => api<{ id: string }>(`/documents/${id}/expected-signatories`, { method: 'POST', body: JSON.stringify(body) }), onSuccess: done })
+}
+
+export function useRemoveSigner(id: string) {
+  const done = usePaperInvalidate(id)
+  return useMutation({ mutationFn: (signerId: string) => api<void>(`/documents/${id}/expected-signatories/${signerId}`, { method: 'DELETE' }), onSuccess: done })
+}
+
+export function useSubmitScan(id: string) {
+  const done = usePaperInvalidate(id)
+  return useMutation({
+    mutationFn: ({ file, expectedVersion, idempotencyKey }: { file: File; expectedVersion: number; idempotencyKey: string }) => {
+      const form = new FormData()
+      form.set('file', file)
+      form.set('expectedVersion', String(expectedVersion))
+      return api<{ submissionId: string; scanFileId: string }>(`/documents/${id}/signed-scans`, { method: 'POST', body: form, headers: { 'Idempotency-Key': idempotencyKey } })
+    },
+    onSuccess: done,
+  })
+}
+
+export function useVerify(id: string) {
+  const done = usePaperInvalidate(id)
+  return useMutation({ mutationFn: (body: VerifyRequest) => api<{ verificationId: string }>(`/documents/${id}/verifications`, { method: 'POST', body: JSON.stringify(body) }), onSuccess: done })
+}
+
+export function useRecordCustody(id: string) {
+  const done = usePaperInvalidate(id)
+  return useMutation({ mutationFn: (body: { custodian: string; location: string }) => api<unknown>(`/documents/${id}/custody`, { method: 'POST', body: JSON.stringify(body) }), onSuccess: done })
+}
+
+export const useDocumentByReference = (reference: string) =>
+  useQuery({ queryKey: ['by-reference', reference], queryFn: () => api<{ id: string }>(`/documents/by-reference/${encodeURIComponent(reference)}`), retry: false })

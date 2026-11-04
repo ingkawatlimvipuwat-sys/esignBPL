@@ -197,7 +197,7 @@ public static class DocumentQueryEndpoints
         string Name(Guid u) => names.GetValueOrDefault(u, "");
 
         var versions = d.Versions.OrderByDescending(v => v.Number).Select(v => new VersionDto(v.Id, v.Number, v.CreatedAt, Name(v.CreatedBy), v.ManifestSha256,
-            v.Files.OrderBy(f => f.ReceivedAt).Select(f => new FileInfoDto(f.Id, f.OriginalFilename, f.SizeBytes, f.Sha256, f.PageCount, f.HasExtractableText)).ToList())).ToList();
+            v.Files.OrderBy(f => f.ReceivedAt).Select(f => new FileInfoDto(f.Id, f.OriginalFilename, f.SizeBytes, f.Sha256, f.PageCount, f.HasExtractableText, f.Role)).ToList())).ToList();
         // Presentation hints only: every action endpoint re-checks authorization itself.
         var hints = new PermissionHints(
             DocumentAccessPolicy.CanManageAccess(actor, facts), DocumentAccessPolicy.CanAddVersion(actor, facts),

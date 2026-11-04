@@ -44,7 +44,7 @@ public static class PhysicalEndpoints
         string Custodian, string Location);
     public sealed record CustodyDto(string Custodian, string Location, string RecordedByDisplayName, DateTimeOffset RecordedAt, CustodySource Source);
     public sealed record PhysicalView(List<SignerDto> ExpectedSignatories, List<SubmissionDto> Submissions, List<VerificationDto> Verifications,
-        ImportFactsDto? ImportFacts, List<CustodyDto> Custody, bool CanEditSignatories, bool CanSubmit, bool CanVerify, string? VerifyBlockedReason,
+        ImportFactsDto? ImportFacts, List<CustodyDto> Custody, bool CanEditSignatories, bool CanSubmit, bool CanVerify, string? VerifyBlockedReason, bool CanRecordCustody,
         IReadOnlyList<string> CheckKeys);
 
     private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web);
@@ -89,7 +89,7 @@ public static class PhysicalEndpoints
             custody.Select(e => new CustodyDto(e.Custodian, e.Location, Name(e.RecordedBy), e.RecordedAt, e.Source)).ToList(),
             DocumentAccessPolicy.CanEditExpectedSignatories(actor, facts, doc.Status),
             DocumentAccessPolicy.CanSubmitSignedScan(actor, facts) && PhysicalWorkflow.Next(doc.Status, doc.VerificationState, PhysicalAction.SubmitScan).Error is null,
-            canVerify, blocked, VerificationRules.CheckKeys));
+            canVerify, blocked, DocumentAccessPolicy.CanSubmitSignedScan(actor, facts) && doc.Status != DocumentStatus.Draft, VerificationRules.CheckKeys));
     }
 
     /// Whether the actor may verify now. D-037 Q1: the uploader of the latest scan may verify it only when nobody else is eligible.

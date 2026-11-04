@@ -89,6 +89,14 @@ describe('RegisterDocumentPage', () => {
     renderPage()
     await fillValid(user)
     await user.click(screen.getByRole('radio', { name: /Already signed/ }))
+    // Import facts are required; clicking submit without them shows the unknown-or-known messages and sends nothing.
+    await user.click(screen.getByRole('button', { name: /submit/i }))
+    expect((await screen.findAllByText(/Signing date unknown/)).length).toBeGreaterThan(0)
+    expect(posts).toHaveLength(0)
+    await user.click(screen.getByRole('checkbox', { name: 'Signing date unknown' }))
+    await user.type(screen.getByLabelText(/Who signed/), 'Prasert W.{enter}Acme director')
+    await user.type(screen.getByLabelText('Who holds the paper original'), 'Records room')
+    await user.type(screen.getByLabelText('Where it is kept'), 'Box 12')
     postResponses.push(json({ type: 'upload_rejected', reason: 'active_content' }, 422))
     await user.click(screen.getByRole('button', { name: /submit/i }))
     expect((await screen.findAllByText(/scripts or active content/i)).length).toBeGreaterThan(0)
@@ -100,7 +108,8 @@ describe('RegisterDocumentPage', () => {
     expect(posts[1].headers.get('Idempotency-Key')).toBe(key)
     const meta = JSON.parse(posts[1].body.get('metadata') as string)
     expect(meta).toMatchObject({ title: 'Travel memo', departmentId: 'd1', typeId: 't1', documentDate: null, documentDateUnknown: true,
-      classification: 'Confidential', signatureMethod: 'AlreadySigned', provenance: 'Imported' })
+      classification: 'Confidential', signatureMethod: 'AlreadySigned', provenance: 'Imported',
+      importFacts: { signingDate: null, signingDateUnknown: true, statedSignatories: ['Prasert W.', 'Acme director'], signatoriesUnknown: false, custodian: 'Records room', location: 'Box 12' } })
   })
 
   it('maps 413, field validation errors and a scanner outage to messages', async () => {

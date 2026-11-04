@@ -1,10 +1,14 @@
-import { Ban, CircleCheck, FilePen, type LucideIcon } from 'lucide-react'
+import { Ban, CircleCheck, FilePen, FileSearch, PenLine, Undo2, type LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { DocumentStatus } from '../api/types'
 
 const MAP: Record<DocumentStatus, { Icon: LucideIcon; strike?: boolean }> = {
   Draft: { Icon: FilePen },
   Registered: { Icon: CircleCheck },
+  AwaitingSignatures: { Icon: PenLine },
+  AwaitingVerification: { Icon: FileSearch },
+  ReturnedForCorrection: { Icon: Undo2 },
+  Completed: { Icon: CircleCheck },
   Cancelled: { Icon: Ban, strike: true },
 }
 

@@ -17,14 +17,22 @@ interface FormState {
   file: File | null; title: string; departmentId: string; typeId: string
   documentDate: string; dateUnknown: boolean; dueDate: string
   classification: Classification | ''; method: Method; description: string; tags: string
+  // Already signed (import): what is known; unknown must be ticked, never guessed (I5).
+  signingDate: string; signingDateUnknown: boolean; signers: string; signersUnknown: boolean; custodian: string; location: string
 }
 const EMPTY: FormState = {
   file: null, title: '', departmentId: '', typeId: '', documentDate: '', dateUnknown: false, dueDate: '',
   classification: '', method: 'None', description: '', tags: '',
+  signingDate: '', signingDateUnknown: false, signers: '', signersUnknown: false, custodian: '', location: '',
 }
+const signerNames = (text: string) => text.split('\n').map((x) => x.trim()).filter(Boolean)
 
 /** Error code (from client checks or the API) per form field. */
-type Errors = Partial<Record<'file' | 'title' | 'departmentId' | 'typeId' | 'documentDate' | 'dueDate' | 'classification' | 'description' | 'tags' | 'form', string>>
+type Errors = Partial<Record<'file' | 'title' | 'departmentId' | 'typeId' | 'documentDate' | 'dueDate' | 'classification' | 'description' | 'tags' | 'form'
+  | 'importDate' | 'importSigners' | 'importCustodian' | 'importLocation', string>>
+const IMPORT_FIELDS: Record<string, keyof Errors> = {
+  'importFacts.signingDate': 'importDate', 'importFacts.statedSignatories': 'importSigners', 'importFacts.custodian': 'importCustodian', 'importFacts.location': 'importLocation',
+}
 
 function validate(f: FormState): Errors {
   const e: Errors = {}
@@ -36,6 +44,12 @@ function validate(f: FormState): Errors {
   if (!f.typeId) e.typeId = 'required'
   if (!f.documentDate && !f.dateUnknown) e.documentDate = 'required_or_unknown'
   if (!f.classification) e.classification = 'required'
+  if (f.method === 'AlreadySigned') {
+    if (!f.signingDate === !f.signingDateUnknown) e.importDate = 'date_or_unknown'
+    if ((signerNames(f.signers).length > 0) === f.signersUnknown) e.importSigners = 'names_or_unknown'
+    if (!f.custodian.trim()) e.importCustodian = 'required'
+    if (!f.location.trim()) e.importLocation = 'required'
+  }
   return e
 }
 
@@ -82,6 +96,7 @@ export function RegisterDocumentPage() {
   /** Translate an error code; unknown codes fall back to a generic message. */
   const msg = (field: keyof Errors, code?: string) => {
     if (!code) return undefined
+    if (field.startsWith('import')) return i18n.exists(`importErrors.${code}`) ? t(`importErrors.${code}`) : t('form.errors.invalid')
     const key = field === 'form' ? `form.errors.${code}` : `form.errors.${field}.${code}`
     return i18n.exists(key) ? t(key, { size: MAX_UPLOAD_MB }) : t('form.errors.invalid')
   }
@@ -102,6 +117,11 @@ export function RegisterDocumentPage() {
       documentDate: f.dateUnknown ? null : f.documentDate, documentDateUnknown: f.dateUnknown, dueDate: f.dueDate || null,
       classification: f.classification as Classification, signatureMethod: f.method, provenance: imported ? 'Imported' : 'Registered',
       tags: f.tags.split(',').map((x) => x.trim()).filter(Boolean),
+      importFacts: imported ? {
+        signingDate: f.signingDateUnknown ? null : f.signingDate, signingDateUnknown: f.signingDateUnknown,
+        statedSignatories: f.signersUnknown ? [] : signerNames(f.signers), signatoriesUnknown: f.signersUnknown,
+        custodian: f.custodian.trim(), location: f.location.trim(),
+      } : undefined,
     }
     register.mutate({ metadata, file: f.file!, idempotencyKey: keyRef.current }, {
       onSuccess: (created) => navigate(`/documents/${created.id}`),
@@ -115,8 +135,8 @@ export function RegisterDocumentPage() {
             next.file = reason && REASONS.includes(reason) ? reason : 'rejected'
           } else if (error.status === 422 && error.type === 'validation_error') {
             for (const [field, list] of Object.entries(error.fieldErrors)) {
-              const key = (field === 'documentDateUnknown' ? 'documentDate' : field === 'metadata' ? 'form' : field) as keyof Errors
-              next[key in EMPTY || key === 'form' ? key : 'form'] = list[0]
+              const key = (IMPORT_FIELDS[field] ?? (field === 'documentDateUnknown' ? 'documentDate' : field === 'metadata' ? 'form' : field)) as keyof Errors
+              next[key in EMPTY || key === 'form' || key.startsWith('import') ? key : 'form'] = list[0]
             }
           } else if (error.status === 403) next.form = 'forbidden'
           else if (error.type === 'idempotency_key_reused') {
@@ -237,6 +257,34 @@ export function RegisterDocumentPage() {
               <span><strong>{t(`form.method.${m}`)}</strong><br /><span className="muted">{t(`form.method.${m}Desc`)}</span></span>
             </label>
           ))}
+          {f.method === 'AlreadySigned' && (
+            <div className="import-facts">
+              <h3>{t('form.import.legend')}</h3>
+              <p className="muted">{t('form.import.help')}</p>
+              <div className="field-row">
+                <Field id="rd-sdate" label={t('form.import.signingDate')} error={err('importDate')}>
+                  <input id="rd-sdate" type="date" value={f.signingDate} disabled={f.signingDateUnknown} {...aria('importDate', 'rd-sdate')}
+                    onChange={(e) => update({ signingDate: e.target.value })} />
+                </Field>
+                <label className="check"><input type="checkbox" checked={f.signingDateUnknown} onChange={(e) => update({ signingDateUnknown: e.target.checked, signingDate: '' })} />
+                  <span>{t('form.import.dateUnknown')}</span></label>
+              </div>
+              <Field id="rd-signers" label={t('form.import.signers')} error={err('importSigners')}>
+                <textarea id="rd-signers" rows={3} value={f.signers} disabled={f.signersUnknown} {...aria('importSigners', 'rd-signers')}
+                  onChange={(e) => update({ signers: e.target.value })} />
+              </Field>
+              <label className="check"><input type="checkbox" checked={f.signersUnknown} onChange={(e) => update({ signersUnknown: e.target.checked, signers: '' })} />
+                <span>{t('form.import.signersUnknown')}</span></label>
+              <div className="field-row">
+                <Field id="rd-cust" label={t('form.import.custodian')} error={err('importCustodian')}>
+                  <input id="rd-cust" maxLength={200} value={f.custodian} {...aria('importCustodian', 'rd-cust')} onChange={(e) => update({ custodian: e.target.value })} />
+                </Field>
+                <Field id="rd-loc" label={t('form.import.location')} error={err('importLocation')}>
+                  <input id="rd-loc" maxLength={200} value={f.location} {...aria('importLocation', 'rd-loc')} onChange={(e) => update({ location: e.target.value })} />
+                </Field>
+              </div>
+            </div>
+          )}
           <p className="muted"><Info aria-hidden="true" size={16} /> {t('form.method.later')}</p>
         </fieldset>
 

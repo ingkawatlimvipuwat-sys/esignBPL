@@ -12,9 +12,9 @@ const detail = (over: Partial<DocumentDetail> = {}): DocumentDetail => ({
   id: 'd1', reference: 'DOC-2026-000001', title: 'Travel policy', description: null, departmentId: 'dp', departmentNameEn: 'Finance', departmentNameTh: 'การเงิน',
   typeId: 't', typeNameEn: 'Memo', typeNameTh: 'บันทึก', status: 'Draft', classification: 'DepartmentRestricted', signatureMethod: 'None', provenance: 'Registered',
   documentDate: null, dueDate: null, createdAt: '2026-11-03T07:32:08Z', creatorId: 'c', creatorDisplayName: 'Pim S.', ownerId: 'o', ownerDisplayName: 'Nok T.', tags: [],
-  concurrencyToken: 7, typeElectronicSigningEligible: true, permissions: { canManageAccess: true, canAddVersion: true, canConfirm: true, canRequestExclusion: false },
+  concurrencyToken: 7, typeElectronicSigningEligible: true, verificationState: 'None', currentCustodian: null, currentPaperLocation: null, permissions: { canManageAccess: true, canAddVersion: true, canConfirm: true, canRequestExclusion: false },
   versions: [{ id: 'v1', number: 1, createdAt: '2026-11-03T07:32:08Z', createdByDisplayName: 'Pim S.', manifestSha256: 'a'.repeat(64),
-    files: [{ id: 'f1', originalFilename: 'memo.pdf', sizeBytes: 20480, sha256: 'b'.repeat(64), pageCount: 2, hasExtractableText: true }] }],
+    files: [{ id: 'f1', originalFilename: 'memo.pdf', sizeBytes: 20480, sha256: 'b'.repeat(64), pageCount: 2, hasExtractableText: true, role: 'BasePdf' }] }],
   ...over,
 })
 

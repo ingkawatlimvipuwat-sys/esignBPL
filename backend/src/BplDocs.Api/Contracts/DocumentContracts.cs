@@ -34,7 +34,7 @@ public sealed record DocumentListItem(
 
 public sealed record DocumentPage(List<DocumentListItem> Items, int Total, int Page, int PageSize);
 
-public sealed record FileInfoDto(Guid Id, string OriginalFilename, long SizeBytes, string? Sha256, int? PageCount, bool HasExtractableText);
+public sealed record FileInfoDto(Guid Id, string OriginalFilename, long SizeBytes, string? Sha256, int? PageCount, bool HasExtractableText, FileRole Role);
 public sealed record VersionDto(Guid Id, int Number, DateTimeOffset CreatedAt, string CreatedByDisplayName, string? ManifestSha256, List<FileInfoDto> Files);
 public sealed record PermissionHints(bool CanManageAccess, bool CanAddVersion, bool CanConfirm, bool CanRequestExclusion);
 

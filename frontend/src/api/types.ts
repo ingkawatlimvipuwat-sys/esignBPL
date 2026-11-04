@@ -1,5 +1,7 @@
 // Mirrors backend/src/BplDocs.Api/Contracts and Endpoints records. Enums are JSON strings.
-export type DocumentStatus = 'Draft' | 'Registered' | 'Cancelled'
+export type DocumentStatus = 'Draft' | 'Registered' | 'AwaitingSignatures' | 'AwaitingVerification' | 'ReturnedForCorrection' | 'Completed' | 'Cancelled'
+export type VerificationState = 'None' | 'NotVerified' | 'Verified'
+export type FileRole = 'BasePdf' | 'Attachment' | 'SignedScan'
 export type Classification = 'GeneralInternal' | 'DepartmentRestricted' | 'Confidential' | 'HighlyRestricted'
 export type SignatureMethod = 'None' | 'Electronic' | 'Physical' | 'AlreadySigned'
 export type Provenance = 'Registered' | 'Imported'
@@ -40,7 +42,7 @@ export interface DocumentPage { items: DocumentListItem[]; total: number; page: 
 export interface RequestCounts { notFinished: number; finished: number; all: number }
 export interface MyRequestsPage extends DocumentPage { counts: RequestCounts }
 
-export interface FileDto { id: string; originalFilename: string; sizeBytes: number; sha256: string | null; pageCount: number | null; hasExtractableText: boolean }
+export interface FileDto { id: string; originalFilename: string; sizeBytes: number; sha256: string | null; pageCount: number | null; hasExtractableText: boolean; role: FileRole }
 export interface VersionDto { id: string; number: number; createdAt: string; createdByDisplayName: string; manifestSha256: string | null; files: FileDto[] }
 export interface PermissionHints { canManageAccess: boolean; canAddVersion: boolean; canConfirm: boolean; canRequestExclusion: boolean }
 
@@ -54,12 +56,39 @@ export interface DocumentDetail {
   tags: string[]; concurrencyToken: number; versions: VersionDto[]; permissions: PermissionHints
   /** D-034: the type allows the Electronic choice at confirmation. */
   typeElectronicSigningEligible: boolean
+  verificationState: VerificationState; currentCustodian: string | null; currentPaperLocation: string | null
 }
+
+// ---- Stage 2: paper signing (PhysicalEndpoints) ----
+export interface SignerDto { id: string; kind: 'User' | 'External'; userId: string | null; displayName: string; externalOrganisation: string | null; position: string | null }
+export interface AddSignerRequest { userId?: string; externalName?: string; externalOrganisation?: string; position?: string }
+export interface SubmissionDto {
+  id: string; versionId: string; versionNumber: number; scanFileId: string; originalFilename: string; sha256: string | null
+  sizeBytes: number; submittedBy: string; submittedByDisplayName: string; submittedAt: string
+}
+export interface SignatoryAnswer { expectedSignatoryId: string; displayName?: string; present: boolean; statedDate: string | null }
+export type VerificationOutcome = 'Verified' | 'Returned'
+export interface VerificationDto {
+  id: string; submissionId: string | null; checkerId: string; checkerDisplayName: string; checkedAt: string; outcome: VerificationOutcome
+  checks: Record<string, boolean>; signatories: SignatoryAnswer[]; custodian: string | null; location: string | null; reason: string | null; verifiedByUploader: boolean
+}
+export interface ImportFactsDto { signatoriesUnknown: boolean; statedSignatories: string[]; signingDate: string | null; signingDateUnknown: boolean; custodian: string; location: string }
+export interface CustodyDto { custodian: string; location: string; recordedByDisplayName: string; recordedAt: string; source: 'Verification' | 'Import' | 'Manual' }
+export interface PhysicalView {
+  expectedSignatories: SignerDto[]; submissions: SubmissionDto[]; verifications: VerificationDto[]; importFacts: ImportFactsDto | null
+  custody: CustodyDto[]; canEditSignatories: boolean; canSubmit: boolean; canVerify: boolean; verifyBlockedReason: string | null
+  canRecordCustody: boolean; checkKeys: string[]
+}
+export interface VerifyRequest {
+  submissionId: string | null; checks: Record<string, boolean>; signatories: SignatoryAnswer[]; custodian: string; location: string
+  outcome: VerificationOutcome; reason?: string; expectedVersion: number
+}
+export interface ImportFactsRequest { signatoriesUnknown: boolean; statedSignatories: string[]; signingDate: string | null; signingDateUnknown: boolean; custodian: string; location: string }
 
 export interface ActivityItem { occurredAt: string; actorDisplayName: string | null; eventType: string; summary: Record<string, unknown> }
 
-/** kind: confirm_registration (draft awaiting confirmation) or exclusion_request (pending request on a managed document). */
-export type ActionKind = 'confirm_registration' | 'exclusion_request'
+/** confirm_registration, exclusion_request; Stage 2 paper work: awaiting_signatures, verify_scan, returned_for_correction. */
+export type ActionKind = 'confirm_registration' | 'exclusion_request' | 'awaiting_signatures' | 'verify_scan' | 'returned_for_correction'
 export interface ActionItem {
   kind: ActionKind; documentId: string; reference: string; title: string; createdAt: string
   requestId: string | null; reason: string | null; requestedByDisplayName: string | null; targetUserDisplayName: string | null
@@ -98,6 +127,7 @@ export interface RegisterDocumentRequest {
   title: string; description?: string; departmentId: string; typeId: string
   documentDate: string | null; documentDateUnknown: boolean; dueDate?: string | null
   classification: Classification; signatureMethod: SignatureMethod; provenance?: Provenance; tags?: string[]
+  importFacts?: ImportFactsRequest
 }
 export interface CreatedDocument { id: string; reference: string }
 export interface ConfirmedDocument { id: string; status: DocumentStatus; concurrencyToken: number }
