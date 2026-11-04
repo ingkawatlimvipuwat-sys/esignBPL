@@ -27,6 +27,9 @@ public class SigningMethodApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         {
             title, departmentId = dept, typeId = type, documentDate = (string?)null, documentDateUnknown = true,
             classification = "Confidential", signatureMethod = method, provenance, tags = new[] { "d034" },
+            importFacts = method == "AlreadySigned"
+                ? new { signatoriesUnknown = true, statedSignatories = Array.Empty<string>(), signingDate = (string?)null, signingDateUnknown = true, custodian = "Records room", location = "Box 1" }
+                : null,
         };
         using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/documents") { Content = Form(TestPdfs.WithText(title), meta) };
         req.Headers.Add("Idempotency-Key", "sm-" + Guid.NewGuid().ToString("N"));

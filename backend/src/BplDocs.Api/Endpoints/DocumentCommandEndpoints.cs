@@ -64,11 +64,12 @@ public static class DocumentCommandEndpoints
         // Never silently unknown: a missing date must be declared unknown explicitly, and a given date cannot also be unknown.
         if (req.DocumentDate is null && !req.DocumentDateUnknown) errors.Add(("documentDate", "required_or_unknown"));
         if (req.DocumentDate is not null && req.DocumentDateUnknown) errors.Add(("documentDateUnknown", "conflicts_with_date"));
+        var import = ValidateImport(req, TimeProvider.System, errors);
         if (errors.Count > 0) return Problems.Validation(errors.ToArray());
 
         var cmd = new RegisterCommand(key.Value!, req.Title ?? "", req.Description, req.DepartmentId, req.TypeId, req.DocumentDate, req.DueDate,
             req.Classification!.Value, req.SignatureMethod!.Value, req.Provenance ?? Provenance.Registered, req.Tags ?? [],
-            upload.FileName, await ReadAllAsync(upload, ct));
+            upload.FileName, await ReadAllAsync(upload, ct), import);
         var result = await uploads.RegisterAsync(actor.UserId, cmd, c.CorrelationId(), ct);
         if (result.Outcome is UploadOutcome.Created or UploadOutcome.Replayed)
         {
@@ -160,6 +161,37 @@ public static class DocumentCommandEndpoints
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Problems.Conflict("concurrency", "The document was changed by someone else. Reload and try again."); }
         return Results.Ok(new ConfirmedDocument(doc.Id, doc.Status, doc.Version));
+    }
+
+    /// Stage 2: an already-signed record states what is known; unknown signing date or signers must be declared, never inferred (I5).
+    private static ImportInput? ValidateImport(RegisterDocumentRequest req, TimeProvider clock, List<(string, string)> errors)
+    {
+        const string P = "importFacts.";
+        if (req.SignatureMethod != SignatureMethod.AlreadySigned)
+        {
+            if (req.ImportFacts is not null) errors.Add(("importFacts", "not_allowed"));
+            return null;
+        }
+        if (req.ImportFacts is not { } f) { errors.Add(("importFacts", "required")); return null; }
+        var start = errors.Count;
+        var today = DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(TimeSpan.FromHours(7)).DateTime);
+        if ((f.SigningDate is null) != f.SigningDateUnknown) errors.Add((P + "signingDate", "date_or_unknown"));
+        else if (f.SigningDate > today) errors.Add((P + "signingDate", "in_future"));
+        var names = (f.StatedSignatories ?? []).Select(n => n?.Trim() ?? "").ToList();
+        if (f.SignatoriesUnknown == (names.Count > 0)) errors.Add((P + "statedSignatories", "names_or_unknown"));
+        else if (names.Count > PhysicalEndpoints.MaxSigners || names.Any(n => n.Length is 0 or > PhysicalEndpoints.MaxName || n.Any(char.IsControl)))
+            errors.Add((P + "statedSignatories", "invalid"));
+        string? Text(string? v, string field)
+        {
+            var t = v?.Trim();
+            if (string.IsNullOrEmpty(t)) { errors.Add((P + field, "required")); return null; }
+            if (t.Length > VerificationRules.MaxCustody) { errors.Add((P + field, "too_long")); return null; }
+            if (t.Any(char.IsControl)) { errors.Add((P + field, "invalid_characters")); return null; }
+            return t;
+        }
+        var custodian = Text(f.Custodian, "custodian");
+        var location = Text(f.Location, "location");
+        return errors.Count > start ? null : new ImportInput(f.SignatoriesUnknown, names, f.SigningDate, custodian!, location!);
     }
 
     /// D-034: the signing method fixed at confirmation. An imported already-signed record keeps AlreadySigned; a type that allows

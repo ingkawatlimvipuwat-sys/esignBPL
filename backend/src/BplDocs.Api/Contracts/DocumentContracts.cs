@@ -6,7 +6,12 @@ namespace BplDocs.Api.Contracts;
 /// JSON body of the `metadata` multipart part. Classification and signature method must be stated explicitly.
 public sealed record RegisterDocumentRequest(
     string? Title, string? Description, Guid DepartmentId, Guid TypeId, DateOnly? DocumentDate, bool DocumentDateUnknown,
-    DateOnly? DueDate, Classification? Classification, SignatureMethod? SignatureMethod, Provenance? Provenance, List<string>? Tags);
+    DateOnly? DueDate, Classification? Classification, SignatureMethod? SignatureMethod, Provenance? Provenance, List<string>? Tags,
+    ImportFactsRequest? ImportFacts = null);
+
+/// Stage 2: what is known about an already-signed historical document. Unknown must be stated explicitly (I5).
+public sealed record ImportFactsRequest(bool SignatoriesUnknown, List<string>? StatedSignatories, DateOnly? SigningDate, bool SigningDateUnknown,
+    string? Custodian, string? Location);
 
 /// SignatureMethod (D-034): required (Electronic or Physical) when the type allows e-signing; optional (Physical) for a physical-only
 /// type; optional (AlreadySigned) for an imported already-signed record.

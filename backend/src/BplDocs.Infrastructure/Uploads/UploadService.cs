@@ -19,7 +19,10 @@ public sealed record SignedScanResult(UploadOutcome Outcome, Guid? SubmissionId,
 public sealed record RegisterCommand(
     string IdempotencyKey, string Title, string? Description, Guid DepartmentId, Guid TypeId,
     DateOnly? DocumentDate, DateOnly? DueDate, Classification Classification, SignatureMethod SignatureMethod,
-    Provenance Provenance, IReadOnlyList<string> Tags, string OriginalFilename, byte[] Pdf);
+    Provenance Provenance, IReadOnlyList<string> Tags, string OriginalFilename, byte[] Pdf, ImportInput? Import = null);
+
+/// Validated import facts (Stage 2). SigningDate null means explicitly unknown; an empty name list means signers unknown.
+public sealed record ImportInput(bool SignatoriesUnknown, IReadOnlyList<string> StatedSignatories, DateOnly? SigningDate, string Custodian, string Location);
 
 /// Authorization is checked by the caller (API layer) BEFORE calling this service.
 ///
@@ -38,7 +41,8 @@ public sealed class UploadService(BplDocsDbContext ctx, IFileStore store, IMalwa
         if (invalidField is not null) return Invalid(Guid.Empty, invalidField);
 
         var requestHash = RequestHash("register", cmd.Pdf, cmd.Title, cmd.Description, cmd.DepartmentId, cmd.TypeId, cmd.DocumentDate,
-            cmd.DueDate, cmd.Classification, cmd.SignatureMethod, cmd.Provenance, string.Join('\u001f', cmd.Tags), cmd.OriginalFilename);
+            cmd.DueDate, cmd.Classification, cmd.SignatureMethod, cmd.Provenance, string.Join('\u001f', cmd.Tags), cmd.OriginalFilename,
+            cmd.Import is null ? "" : System.Text.Json.JsonSerializer.Serialize(cmd.Import));
         var replay = await CheckIdempotencyAsync(userId, cmd.IdempotencyKey, requestHash, ct);
         if (replay is not null) return replay;
 
@@ -70,6 +74,17 @@ public sealed class UploadService(BplDocsDbContext ctx, IFileStore store, IMalwa
             };
             doc.Versions.Add(NewVersion(docId, versionId, 1, userId, fileId, finalKey, cmd.OriginalFilename, stored, inspection));
             ctx.Documents.Add(doc);
+            if (cmd.Import is { } imp)
+            {
+                ctx.ImportFacts.Add(new ImportFacts
+                {
+                    DocumentId = docId, SignatoriesUnknown = imp.SignatoriesUnknown, StatedSignatories = imp.StatedSignatories.ToList(),
+                    SigningDate = imp.SigningDate, SigningDateUnknown = imp.SigningDate is null, Custodian = imp.Custodian, Location = imp.Location,
+                });
+                ctx.CustodyEvents.Add(new CustodyEvent { Id = Guid.NewGuid(), DocumentId = docId, Custodian = imp.Custodian, Location = imp.Location,
+                    RecordedBy = userId, RecordedAt = clock.GetUtcNow(), Source = CustodySource.Import });
+                doc.CurrentCustodian = imp.Custodian; doc.CurrentPaperLocation = imp.Location;
+            }
             AddText(fileId, text);
             ctx.IdempotencyRecords.Add(new IdempotencyRecord { UserId = userId, Key = cmd.IdempotencyKey, RequestHash = requestHash, ResultDocumentId = docId, ResultVersionId = versionId });
             AuditWriter.Record(ctx, userId, "document.registered", docId, correlationId,

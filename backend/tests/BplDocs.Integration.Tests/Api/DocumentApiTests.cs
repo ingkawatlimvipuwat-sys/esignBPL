@@ -181,7 +181,8 @@ public class DocumentApiTests(ApiFactory api) : IClassFixture<ApiFactory>
             .GetProperty("title")[0].GetString().ShouldBe("invalid");
         // explicitly unknown date is accepted
         using var ok = new HttpRequestMessage(HttpMethod.Post, "/api/v1/documents") { Content = Form(TestPdfs.WithText("x"),
-            new { title = "Undated", departmentId = fin, typeId = memo, documentDateUnknown = true, classification = "GeneralInternal", signatureMethod = "AlreadySigned", provenance = "Imported" }) };
+            new { title = "Undated", departmentId = fin, typeId = memo, documentDateUnknown = true, classification = "GeneralInternal", signatureMethod = "AlreadySigned", provenance = "Imported",
+                importFacts = new { signatoriesUnknown = true, signingDateUnknown = true, custodian = "Records room", location = "Box 3" } }) };
         ok.Headers.Add("Idempotency-Key", "k-v3");
         (await creator.SendAsync(ok, Ct)).StatusCode.ShouldBe(HttpStatusCode.Created);
     }
