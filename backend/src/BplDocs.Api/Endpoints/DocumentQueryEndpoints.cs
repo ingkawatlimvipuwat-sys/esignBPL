@@ -198,9 +198,10 @@ public static class DocumentQueryEndpoints
 
     private static async Task<List<ActivityItem>> ActivityAsync(BplDocsDbContext db, Guid documentId, bool canManage, Guid actorId, CancellationToken ct)
     {
-        // Only events recorded against this document. Access/exclusion events reveal who is excluded: managers only (D-020).
+        // Only events recorded against this document. Access changes are shown in full to every viewer, like the exclusion
+        // list itself (D-022, D-033); exclusion-request events stay manager-only because a pending request is hidden from its target (D-023).
         var events = db.AuditEvents.AsNoTracking().Where(e => e.DocumentId == documentId);
-        if (!canManage) events = events.Where(e => !e.EventType.StartsWith("access.") && !e.EventType.StartsWith("exclusion"));
+        if (!canManage) events = events.Where(e => !e.EventType.StartsWith("exclusion"));
         var rows = await events.OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.Id).Take(ActivityLimit).ToListAsync(ct);
         // A manager never sees exclusion events that name themselves (requests, exclusions, their revocation).
         rows = rows.Where(r => !NamesPrincipal(r, actorId)).ToList();
@@ -208,7 +209,7 @@ public static class DocumentQueryEndpoints
         var names = await db.Users.AsNoTracking().Where(u => actorIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
         return rows.Select(r => new ActivityItem(r.OccurredAt,
             r.ActorUserId is { } a ? names.GetValueOrDefault(a) : "System", r.EventType,
-            SafeSummary(r.SummaryJson, full: canManage && (r.EventType.StartsWith("access.") || r.EventType.StartsWith("exclusion")), canManage))).ToList();
+            SafeSummary(r.SummaryJson, full: r.EventType.StartsWith("access.") || (canManage && r.EventType.StartsWith("exclusion")), canManage))).ToList();
     }
 
     private static bool NamesPrincipal(AuditEvent e, Guid userId)
@@ -249,7 +250,7 @@ public static class DocumentQueryEndpoints
     /// (whose visibility ignores exclusions) every candidate is confirmed with the central policy.
     private static async Task<(List<Guid> Ids, bool Truncated)> ManageableAsync(BplDocsDbContext db, Actor actor, IQueryable<Document> candidates, CancellationToken ct)
     {
-        var records = actor.Has(Capability.RecordsAdministration);
+        var records = DocumentAccessPolicy.HandlesExceptions(actor);
         var adminDepts = actor.AdminDepartmentIds.ToList();
         // Oldest first, so the longest-waiting items are never the ones dropped; one extra row detects truncation.
         var ids = await candidates.VisibleTo(actor).Where(d => records || adminDepts.Contains(d.DepartmentId))

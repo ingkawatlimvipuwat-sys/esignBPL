@@ -8,7 +8,7 @@ export type AccessEffect = 'Grant' | 'Exclude'
 export type ExclusionRequestStatus = 'Pending' | 'Applied' | 'Declined'
 export type Capability =
   | 'ViewAllNoExclusions' | 'ViewAllUnlessExcluded' | 'AdministerDepartment'
-  | 'RecordsAdministration' | 'AssignRestrictedRoles' | 'SystemAdministration'
+  | 'RecordsAdministration' | 'AssignRestrictedRoles' | 'SystemAdministration' | 'ManageAccessExceptions'
 
 export interface Me {
   id: string

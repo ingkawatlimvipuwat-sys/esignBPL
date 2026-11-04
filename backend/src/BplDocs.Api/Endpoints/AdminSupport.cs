@@ -13,10 +13,13 @@ internal static class AdminSupport
 
     /// Capabilities that only take effect organisation-wide (D-008): a department-scoped membership would silently do nothing.
     public static readonly Capability[] GlobalCapabilities =
-        [Capability.ViewAllNoExclusions, Capability.ViewAllUnlessExcluded, Capability.RecordsAdministration, Capability.AssignRestrictedRoles, Capability.SystemAdministration];
+        [Capability.ViewAllNoExclusions, Capability.ViewAllUnlessExcluded, Capability.RecordsAdministration, Capability.AssignRestrictedRoles,
+         Capability.SystemAdministration, Capability.ManageAccessExceptions];
 
-    /// Holding these must never drop to zero active people (D-026).
-    public static readonly Capability[] ProtectedCapabilities = [Capability.ViewAllNoExclusions, Capability.AssignRestrictedRoles, Capability.SystemAdministration];
+    /// Holding these must never drop to zero active people (D-026). RecordsAdministration is included because only its holders can
+    /// assign the records-administrator role; since D-033 other people hold AssignRestrictedRoles too, so it is no longer covered by that.
+    public static readonly Capability[] ProtectedCapabilities =
+        [Capability.ViewAllNoExclusions, Capability.AssignRestrictedRoles, Capability.SystemAdministration, Capability.RecordsAdministration];
 
     /// Roles with these capabilities cannot be disabled (D-026).
     public static readonly Capability[] UndisableableCapabilities = [Capability.ViewAllNoExclusions, Capability.AssignRestrictedRoles, Capability.RecordsAdministration, Capability.SystemAdministration];
@@ -65,13 +68,14 @@ internal static class AdminSupport
     public static bool RequiresRestrictedAssigner(Role r) =>
         r.IsRestricted || r.Capabilities.Contains(Capability.ViewAllNoExclusions) || r.Capabilities.Contains(Capability.AssignRestrictedRoles);
 
-    /// Audits a refused restricted-role change in its own save (ids only), then answers 403 `restricted_role`.
-    public static async Task<IResult> DenyRestrictedAsync(BplDocsDbContext db, Actor actor, string correlationId, Guid? targetUserId, Guid roleId, string operation)
+    /// Audits a refused restricted-role change in its own save (ids only), then answers 403 `restricted_role` (or `problem`).
+    public static async Task<IResult> DenyRestrictedAsync(BplDocsDbContext db, Actor actor, string correlationId, Guid? targetUserId, Guid roleId, string operation,
+        string problem = "restricted_role")
     {
         BplDocs.Infrastructure.Audit.AuditWriter.Record(db, actor.UserId, "admin.restricted_role_denied", null, correlationId,
             new { operation, targetUserId, roleId });
         await db.SaveChangesAsync(CancellationToken.None);
-        return Problems.Forbidden("restricted_role");
+        return Problems.Forbidden(problem);
     }
 
     public static bool IsEmployeeRole(Role r) => r.Capabilities.Count == 0 && !r.IsRestricted;

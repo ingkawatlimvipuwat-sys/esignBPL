@@ -21,6 +21,9 @@ public static class TestActors
     public static Actor Employee(Guid? id = null, Guid[]? groups = null) => Make(id, memberOf: [Finance], groups: groups);
     public static Actor TechAdmin() => Make(caps: [Capability.SystemAdministration]);
     public static Actor RecordsAdmin() => Make(caps: [Capability.RecordsAdministration]);
+    /// D-033: MD, VP and technical administrators also hold ManageAccessExceptions.
+    public static Actor ExceptionsVp(Guid? id = null) => Make(id, caps: [Capability.ViewAllUnlessExcluded, Capability.ManageAccessExceptions], roles: [VpRole]);
+    public static Actor ExceptionsTechAdmin(Guid? id = null) => Make(id, caps: [Capability.SystemAdministration, Capability.ManageAccessExceptions]);
 
     public static DocumentAccessFacts Doc(Guid creator, Guid? dept = null, AccessEntryFact[]? entries = null, Guid[]? signatories = null) =>
         new(dept ?? Finance, creator, entries ?? [], (signatories ?? []).ToHashSet());

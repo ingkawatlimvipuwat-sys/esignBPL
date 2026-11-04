@@ -31,7 +31,7 @@ public class AdminGuardApiTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task Last_holder_of_md_or_restricted_assignment_cannot_be_removed_or_deactivated()
+    public async Task Last_holder_of_md_or_records_administration_cannot_be_removed_or_deactivated()
     {
         var records = await api.ClientAsAsync("records");
         var md = await UserAsync("md");
@@ -47,9 +47,14 @@ public class AdminGuardApiTests(ApiFactory api) : IClassFixture<ApiFactory>
             r.StatusCode.ShouldBe(HttpStatusCode.Conflict, key);
             (await Body(r)).ShouldContain("last_holder");
         }
-        // a SystemAdministration holder sees users but cannot change memberships
+        // a technical administrator sees users and may manage MD memberships (D-033), but the last MD stays protected
         (await tech.GetAsync("/api/v1/admin/users?q=Prasert", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await tech.DeleteAsync($"/api/v1/admin/memberships/{mdMembership.Id}", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var techRemoval = await tech.DeleteAsync($"/api/v1/admin/memberships/{mdMembership.Id}", Ct);
+        techRemoval.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await Body(techRemoval)).ShouldContain("last_holder");
+        // ...and cannot touch the records administrator's membership at all (not a restricted role)
+        var recordsMembership = (await records.GetFromJsonAsync<List<MemDto>>($"/api/v1/admin/memberships?userId={await UserAsync("records")}", Ct))!.Single();
+        (await tech.DeleteAsync($"/api/v1/admin/memberships/{recordsMembership.Id}", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     [Fact]

@@ -40,6 +40,22 @@ public class ActionPolicyTests
         DocumentAccessPolicy.CanConfirmRegistration(FinanceAdmin(), Doc(CreatorId, Finance)).ShouldBeTrue();
         DocumentAccessPolicy.CanConfirmRegistration(Employee(CreatorId), Doc(CreatorId, Finance)).ShouldBeFalse();
     }
+    [Fact] public void Access_exception_manager_manages_and_confirms_across_departments_but_cannot_register_there()
+    {
+        foreach (var a in new[] { ExceptionsVp(), ExceptionsTechAdmin() })
+        {
+            DocumentAccessPolicy.CanManageAccess(a, Doc(CreatorId, Legal)).ShouldBeTrue();
+            DocumentAccessPolicy.CanConfirmRegistration(a, Doc(CreatorId, Legal)).ShouldBeTrue();
+            DocumentAccessPolicy.CanRegisterIn(a, Legal).ShouldBeFalse();
+        }
+    }
+    [Fact] public void Access_exception_manager_without_view_capability_still_cannot_view() =>
+        DocumentAccessPolicy.CanView(ExceptionsTechAdmin(), Doc(CreatorId, Legal)).ShouldBeFalse();
+    [Fact] public void Excluded_access_exception_manager_cannot_manage()
+    {
+        var vp = ExceptionsVp();
+        DocumentAccessPolicy.CanManageAccess(vp, Doc(CreatorId, Legal, [ExcludeUser(vp.UserId)])).ShouldBeFalse();
+    }
     [Fact] public void Excluded_dept_admin_cannot_manage()
     {
         var a = FinanceAdmin();

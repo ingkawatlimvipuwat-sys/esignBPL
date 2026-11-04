@@ -337,7 +337,7 @@ public class DocumentApiTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task Activity_hides_access_events_from_non_managers_and_summaries_are_allow_listed()
+    public async Task Activity_shows_access_changes_to_viewers_hides_exclusion_requests_and_summaries_are_allow_listed()
     {
         var creator = await api.ClientAsAsync("creator");
         var (fin, _, memo) = await LookupsAsync(creator);
@@ -345,19 +345,26 @@ public class DocumentApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         var excludedUser = await UserIdAsync("vp-excluded");
         await using (var db = BplDocsDbContext.Create(api.ConnectionString))
         {
-            BplDocs.Infrastructure.Audit.AuditWriter.Record(db, await UserIdAsync("fin-admin"), "access.excluded", created.Id, "c-test", new { principalId = excludedUser, reason = "secret" });
-            BplDocs.Infrastructure.Audit.AuditWriter.Record(db, await UserIdAsync("fin-admin"), "document.confirmed", created.Id, "c-test", new { reference = created.Reference, secretNote = "x" });
+            var admin0 = await UserIdAsync("fin-admin");
+            BplDocs.Infrastructure.Audit.AuditWriter.Record(db, admin0, "access.excluded", created.Id, "c-test", new { principalId = excludedUser, reason = "secret" });
+            BplDocs.Infrastructure.Audit.AuditWriter.Record(db, admin0, "exclusion.requested", created.Id, "c-test", new { targetUserId = excludedUser, reason = "pending" });
+            BplDocs.Infrastructure.Audit.AuditWriter.Record(db, admin0, "document.confirmed", created.Id, "c-test", new { reference = created.Reference, secretNote = "x" });
             await db.SaveChangesAsync(Ct);
         }
+        // D-022/D-033: every viewer sees access changes in full (who, whom, why); pending exclusion requests stay manager-only (D-023).
         var asCreator = await creator.GetFromJsonAsync<JsonElement>($"/api/v1/documents/{created.Id}/activity", Ct);
-        asCreator.EnumerateArray().Select(e => e.GetProperty("eventType").GetString()).ShouldNotContain("access.excluded");
+        var types = asCreator.EnumerateArray().Select(e => e.GetProperty("eventType").GetString()).ToList();
+        types.ShouldContain("access.excluded");
+        types.ShouldNotContain("exclusion.requested");
+        var excluded = asCreator.EnumerateArray().First(e => e.GetProperty("eventType").GetString() == "access.excluded");
+        excluded.GetProperty("summary").GetProperty("reason").GetString().ShouldBe("secret");
         var confirmed = asCreator.EnumerateArray().First(e => e.GetProperty("eventType").GetString() == "document.confirmed");
         confirmed.GetProperty("summary").TryGetProperty("secretNote", out _).ShouldBeFalse();
         confirmed.GetProperty("summary").GetProperty("reference").GetString().ShouldBe(created.Reference);
 
         var admin = await api.ClientAsAsync("fin-admin");
         var asAdmin = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/documents/{created.Id}/activity", Ct);
-        asAdmin.EnumerateArray().ShouldContain(e => e.GetProperty("eventType").GetString() == "access.excluded");
+        asAdmin.EnumerateArray().ShouldContain(e => e.GetProperty("eventType").GetString() == "exclusion.requested");
     }
 
     [Fact]

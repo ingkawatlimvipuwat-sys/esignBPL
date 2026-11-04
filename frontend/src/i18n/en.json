@@ -255,7 +255,8 @@
     "AdministerDepartment": "Administer department",
     "RecordsAdministration": "Records administration",
     "AssignRestrictedRoles": "Assign restricted roles",
-    "SystemAdministration": "System administration"
+    "SystemAdministration": "System administration",
+    "ManageAccessExceptions": "Manage access exceptions (any department)"
   },
   "form": {
     "breadcrumb": "Breadcrumb",
@@ -515,7 +516,8 @@
       "roleSearch": "Search for a role",
       "addSubmit": "Add membership",
       "added": "Membership added.",
-      "deptRoleOnly": "You can only assign employee roles in your department."
+      "deptRoleOnly": "You can only assign employee roles in your department.",
+      "helpAssigner": "You can assign or remove the MD role (organisation-wide). Nobody can give it to themselves; every change is recorded."
     },
     "users": {
       "help": "Deactivated people can no longer sign in.",
@@ -546,7 +548,9 @@
       "duplicate": "That already exists.",
       "forbidden": "You are not allowed to do this.",
       "validation_error": "Check the values and try again.",
-      "status404": "This item no longer exists."
-    }
+      "status404": "This item no longer exists.",
+      "self_assignment": "You cannot give this role to yourself. Ask another authorised person."
+    },
+    "subtitleAssigner": "Assign or remove the MD role."
   }
 }

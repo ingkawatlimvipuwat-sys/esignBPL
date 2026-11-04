@@ -1,4 +1,4 @@
-# Permission matrix (Stage 0-1)
+# Permission matrix (Stage 0-1, plus D-033)
 
 Status: reflects the code at the commit that adds this file. Source of truth for authorization is `backend/src/BplDocs.Domain/Access/DocumentAccessPolicy.cs`; the SQL form used by lists, counts and search is `backend/src/BplDocs.Infrastructure/Persistence/DocumentVisibility.cs` (`VisibleTo`). Both are kept equal by `VisibilityParityTests`.
 
@@ -30,6 +30,7 @@ All names are `Class.Method`. Namespaces: `BplDocs.Domain.Tests` (APM, ACT, ACTO
 | ADMO | `AdminOrganizationApiTests` | `.../Api/AdminOrganizationApiTests.cs` |
 | ADMG | `AdminGuardApiTests` | `.../Api/AdminGuardApiTests.cs` |
 | ADMR | `AdminRestrictedRoleApiTests` | `.../Api/AdminRestrictedRoleApiTests.cs` |
+| AEX | `AccessExceptionApiTests` | `.../Api/AccessExceptionApiTests.cs` |
 
 `VIS.Sql_filter_matches_domain_policy_for_full_matrix` compares `VisibleTo` with `CanView` for every user in its fixture against every document, including: MD, disabled MD, VP, user-excluded VP, role-excluded VP, department-scoped VP, department admin, creator, creator excluded, auditor via group grant, group-excluded member with a user grant, revoked grantee, tech admin, records admin, enabled and disabled role grants, disabled-role exclusion. It is cited below as "VIS (full matrix)".
 
@@ -39,17 +40,19 @@ Reference document: owned by department Finance, created by the **Creator**. "Ow
 
 Legend: Y = allowed, N = denied (neutral 404 or 403), P = see the note under the action.
 
-| Actor | View / search / count | Download / preview | Activity (no access events) | Activity incl. access events | Manage access | Request exclusion | Decide exclusion request | Add version | Confirm draft | Register in dept |
+Since D-033 (2026-11-04) the seeded MD, VP and technical-administrator roles also carry `ManageAccessExceptions` (manage access and confirm drafts in every department) and `AssignRestrictedRoles` (assign/remove the MD role only, never to themselves).
+
+| Actor | View / search / count | Download / preview | Activity (incl. access changes) | Activity incl. exclusion requests | Manage access | Request exclusion | Decide exclusion request | Add version | Confirm draft | Register in dept |
 |---|---|---|---|---|---|---|---|---|---|---|
-| MD | Y | Y | Y | N | N | N | N | N | N | N (needs membership) |
+| MD | Y | Y | Y | Y | Y (D-033) | N | Y (not as target) | N | Y (D-033) | N (needs membership) |
 | Disabled MD | N | N | N | N | N | N | N | N | N | N |
-| VP | Y | Y | Y | N | N | N | N | N | N | N (needs membership) |
+| VP | Y | Y | Y | Y | Y (D-033) | N | Y (not as target) | N | Y (D-033) | N (needs membership) |
 | Excluded VP (user entry) | N | N | N | N | N | N | N | N | N | N (needs membership) |
 | VP excluded by role | N | N | N | N | N | N | N | N | N | N (needs membership) |
 | Dept admin, own dept | Y | Y | Y | Y | Y | N | Y (not as target) | Y | Y | Y |
 | Dept admin, other dept | N | N | N | N | N | N | N | N | N | N (unless also a member) |
 | Records admin | N (no automatic view) | N | N | N (needs view) | Y (D-007) | N | Y (P) | N | N (P) | Y (all depts) |
-| Tech admin | N | N | N | N | N | N | N | N | N | N |
+| Tech admin | N | N | N | N | Y (D-033, without view; self-grant flagged) | N | P | N | N (needs view) | N |
 | Creator | Y | Y | Y | N | N | Y | N | Y | N | Y (member) |
 | Excluded creator | N | N | N | N | N | N | N | N | N | Y (membership unaffected) |
 | Group-granted user | Y | Y | Y | N | N | N | N | N | N | by membership |
@@ -108,35 +111,35 @@ Also: unknown disposition is 400 and not audited (`DL.Unknown_disposition_is_400
 
 ## Activity (history)
 
-Endpoint: `GET /api/v1/documents/{id}/activity`, `DocumentQueryEndpoints.cs:41-42`. Requires `CanView`. Access events (`access.*`, `exclusion*`) are returned only when `CanManageAccess` is also true (D-020, D-022 for the same reason on `/access`). Other events show an allow-listed summary. Downloads and previews appear as `document.downloaded` / `document.previewed` events (access events in the audit sense, visible to everybody who can view).
+Endpoint: `GET /api/v1/documents/{id}/activity`, `DocumentQueryEndpoints.cs:41-42`. Requires `CanView`. Since D-036 access changes (`access.granted`, `access.excluded`, `access.revoked`) are shown in full (who, whom, reason, `selfGrant`) to every viewer, like the exclusion list (D-022). Exclusion-request events (`exclusion*`) are returned only when `CanManageAccess` is also true (D-023). Other events show an allow-listed summary. Downloads and previews appear as `document.downloaded` / `document.previewed` events (access events in the audit sense, visible to everybody who can view).
 
-| Actor | Activity without access events | Activity with access events | Proof |
+| Actor | Activity incl. access changes | Activity with exclusion requests | Proof |
 |---|---|---|---|
-| MD | Y | N (no manage capability) | `ACT.Md_can_view_but_not_manage_access_without_capability`; `DOC.Excluded_vp_gets_404_on_detail_activity_and_version_upload_while_md_and_vp_can_read` (MD and VP 200). Hiding for non-managers: `DOC.Activity_hides_access_events_from_non_managers_and_summaries_are_allow_listed` (checked with creator, not MD) |
-| VP | Y | N | same as MD |
+| MD | Y | Y (manages, D-033) | `DOC.Excluded_vp_gets_404_on_detail_activity_and_version_upload_while_md_and_vp_can_read` (MD and VP 200); manage right `AEX.Md_vp_and_tech_admin_manage_access_across_departments_and_viewers_see_it_in_history` |
+| VP | Y | Y unless excluded | same as MD |
 | Excluded VP / role-excluded / excluded creator / group-excluded / unrelated / tech / disabled | N / N | N | `DOC.Excluded_vp_gets_404_on_detail_activity_and_version_upload_while_md_and_vp_can_read`; `GATE.Stage1_gate` (activity, access, effective all 404); others policy only |
-| Dept admin, own dept | Y | Y | `DOC.Activity_hides_access_events_from_non_managers_and_summaries_are_allow_listed` (fin-admin sees `access.excluded`); `ACC.Creator_cannot_exclude_directly_but_can_request_and_admin_applies` |
+| Dept admin, own dept | Y | Y | `DOC.Activity_shows_access_changes_to_viewers_hides_exclusion_requests_and_summaries_are_allow_listed` (fin-admin sees `access.excluded`); `ACC.Creator_cannot_exclude_directly_but_can_request_and_admin_applies` |
 | Dept admin, other dept | N | N | policy only (`APM.Department_admin_sees_own_department_only`) |
 | Records admin | N | N: needs view, and has none unless granted | `APM.Records_admin_has_no_automatic_visibility`; not tested at the activity endpoint |
-| Creator | Y | N | `DOC.Activity_hides_access_events_from_non_managers_and_summaries_are_allow_listed`; `DOC.Detail_lists_versions_and_permission_hints_and_activity_is_newest_first` |
+| Creator | Y (sees grants, exclusions and who made them) | N | `DOC.Activity_shows_access_changes_to_viewers_hides_exclusion_requests_and_summaries_are_allow_listed`; `AEX.Md_vp_and_tech_admin_manage_access_across_departments_and_viewers_see_it_in_history`; `DOC.Detail_lists_versions_and_permission_hints_and_activity_is_newest_first` |
 | Group-granted user | Y | N | policy only (`APM.Group_grant_allows_member`); not tested at the activity endpoint |
 | Target of an exclusion request | Y if otherwise allowed, but never sees the request's own events | N | `ACC.Target_of_an_exclusion_request_cannot_see_or_decide_it_but_another_admin_can` |
 
 ## Manage access (grant, exclude, revoke, read exclusions)
 
-Endpoints: `AccessEndpoints.cs`, gate `AccessRules.RequireManageAsync` (`AccessRules.cs:25-26`): manager proceeds; viewer without the capability gets 403; everyone else gets a neutral 404. `CanManageAccess` = active, not excluded, and (RecordsAdministration or administrator of the document's department). Records administrators need not be able to view (D-007).
+Endpoints: `AccessEndpoints.cs`, gate `AccessRules.RequireManageAsync` (`AccessRules.cs:25-26`): manager proceeds; viewer without the capability gets 403; everyone else gets a neutral 404. `CanManageAccess` = active, not excluded, and (RecordsAdministration, ManageAccessExceptions (D-033) or administrator of the document's department). Records administrators and technical administrators need not be able to view (D-007, D-033); a self-grant is allowed and flagged `selfGrant` in the audit summary, which every viewer sees.
 
 | Actor | Result | Proof |
 |---|---|---|
-| MD | N | `ACT.Md_can_view_but_not_manage_access_without_capability` |
+| MD | Y across departments (D-033) | `AEX.Md_vp_and_tech_admin_manage_access_across_departments_and_viewers_see_it_in_history`; `ACT.Md_can_view_but_not_manage_access_without_capability` (an MD-like actor *without* the capability still cannot) |
 | Disabled MD, disabled user | N | policy only (`CanManageAccess` requires `IsActive`); `ADM.Disabling_a_user_takes_effect_on_their_next_request` |
-| VP | N | `ACT.Vp_can_view_but_not_manage_access`; `ACC.Creator_cannot_exclude_directly_but_can_request_and_admin_applies` (VP is the target there, not the caller) |
-| Excluded VP, role-excluded VP | N | policy only (`CanManageAccess` has no path for a VP) |
+| VP | Y across departments (D-033) | `AEX.Md_vp_and_tech_admin_manage_access_across_departments_and_viewers_see_it_in_history`; `ACT.Access_exception_manager_manages_and_confirms_across_departments_but_cannot_register_there` |
+| Excluded VP, role-excluded VP | N | `AEX.Excluded_vp_cannot_manage_or_confirm`; `ACT.Excluded_access_exception_manager_cannot_manage` |
 | Dept admin, own dept | Y | `ACT.Dept_admin_manages_access_in_own_department`; `ACC.Excluded_vp_loses_access_on_every_surface_md_keeps_it`; `ACC.Group_grant_lets_auditor_in_and_effective_viewers_lists_them` |
 | Dept admin, other dept | N | **not tested**: no test calls an access endpoint as an administrator of another department. The rule is the single predicate `actor.AdminDepartmentIds.Contains(doc.DepartmentId)` in `CanManageAccess`, also proved for view and add-version (`ACT.Dept_admin_cannot_add_version_in_other_department`) |
 | Excluded dept admin | N | `ACT.Excluded_dept_admin_cannot_manage` |
 | Records admin | Y across departments, without view | `ACT.Records_admin_manages_access_across_departments`; `ACC.Self_grant_is_flagged_in_the_audit_summary` |
-| Tech admin | N | policy only (`SystemAdministration` is not in `CanManageAccess`); `ADM.Tech_admin_cannot_change_document_types_or_see_documents` |
+| Tech admin | Y across departments, without view (D-033) | `AEX.Md_vp_and_tech_admin_manage_access_across_departments_and_viewers_see_it_in_history`; `AEX.Tech_admin_cannot_see_documents_but_a_self_grant_works_and_is_flagged_for_everyone`; `ACT.Access_exception_manager_without_view_capability_still_cannot_view` |
 | Creator | N (may only request) | `ACT.Creator_can_request_exclusion_but_not_manage_access`; `ACC.Creator_cannot_exclude_directly_but_can_request_and_admin_applies` (403) |
 | Excluded creator | N | policy only |
 | Group-granted user, group-excluded member | N | policy only |
@@ -197,7 +200,20 @@ Endpoint: `POST /api/v1/documents/{id}/confirm`, `DocumentCommandEndpoints.cs:11
 | Creator | N (403) | `DOC.Dept_admin_confirms_draft_with_concurrency_check` (creator 403); `ACT.Only_dept_admin_or_records_admin_confirms_drafts` |
 | Excluded VP | N (404) | `DOC.Excluded_vp_gets_404_on_detail_activity_and_version_upload_while_md_and_vp_can_read` (body posts `/confirm`) |
 | Records admin | policy Y, API N unless the records admin can also view | The endpoint checks view first (`DocumentCommandEndpoints.cs:116`), and a records admin has no automatic view, so the API answers 404. Policy: `ACT.Only_dept_admin_or_records_admin_confirms_drafts` covers dept admin and creator only. **Not tested** for records admin at API or policy level. Treat as a gap (see Known gaps) |
-| MD, VP, other dept admin, tech admin, group-granted, group-excluded, unrelated, disabled | N | policy only (`CanManageAccess` has no path for them) |
+| MD, VP (D-033) | Y in every department (VP unless excluded) | `AEX.Vp_confirms_a_draft_in_another_department_and_the_creator_sees_who_did_it` (also in My actions); `AEX.Excluded_vp_cannot_manage_or_confirm` |
+| Tech admin | N (404: confirming needs view) | `AEX.Tech_admin_cannot_see_documents_but_a_self_grant_works_and_is_flagged_for_everyone` |
+| Other dept admin, group-granted, group-excluded, unrelated, disabled | N | policy only (`CanManageAccess` has no path for them) |
+
+## Assign or remove the MD role (D-033)
+
+Endpoints: `POST/GET/DELETE /api/v1/admin/memberships` (`AdminOrganizationEndpoints.cs`). Records administrators manage every membership as before. A holder of `AssignRestrictedRoles` without records administration (MD, VP, technical administrator) sees and changes only organisation-wide memberships of restricted roles (the MD role); other roles answer 403, other memberships are not listed and their removal answers 404. Nobody may assign a role that needs `AssignRestrictedRoles` to themselves (403 `self_assignment`, audited as `admin.restricted_role_denied` with operation `self_assign`). The last active MD, assign-restricted, system or records administrator cannot be removed or deactivated (409 `last_holder`).
+
+| Actor | Result | Proof |
+|---|---|---|
+| MD, VP, tech admin | Y for the MD role only | `AEX.Md_vp_and_tech_admin_assign_and_remove_the_md_role_but_only_that_role` |
+| Anyone, to themselves | N (403 `self_assignment`, audited) | `AEX.Nobody_can_give_a_restricted_role_to_themselves_and_the_attempt_is_audited` |
+| Employee | N (403) | `AEX.Md_vp_and_tech_admin_assign_and_remove_the_md_role_but_only_that_role` |
+| Last records administrator | cannot be removed or deactivated | `ADMG.Last_holder_of_md_or_records_administration_cannot_be_removed_or_deactivated` |
 
 ## Register in a department
 
@@ -210,7 +226,7 @@ Endpoint: `POST /api/v1/documents`, `DocumentCommandEndpoints.cs:55`. `CanRegist
 | Records admin | Y for every department | `ACT.Register_requires_membership_or_admin_of_department` |
 | MD | N without membership | `ACT.Md_cannot_add_version_or_register_without_membership` |
 | Disabled user / disabled MD | N | `ACT.Register_requires_membership_or_admin_of_department` (inactive member); `AUTH.Disabled_user_is_forbidden_with_account_inactive` |
-| VP, tech admin | N without membership | policy only |
+| VP, tech admin | N without membership (D-033 does not add registration) | `AEX.Employee_cannot_manage_access_and_vp_cannot_register_in_other_departments`; `ACT.Access_exception_manager_manages_and_confirms_across_departments_but_cannot_register_there` |
 | Excluded actors, group actors, unrelated employee | Same as their department membership; exclusions on a document do not affect registering | policy only |
 
 Idempotent retry of a registration returns the same document: `DOC.Retry_with_same_key_returns_same_document_and_different_content_conflicts`.

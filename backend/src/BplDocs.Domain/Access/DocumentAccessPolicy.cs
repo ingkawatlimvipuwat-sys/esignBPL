@@ -21,7 +21,11 @@ public static class DocumentAccessPolicy
 
     public static bool CanManageAccess(Actor actor, DocumentAccessFacts doc) =>
         actor.IsActive && !IsExcluded(actor, doc) &&
-        (actor.Has(Capability.RecordsAdministration) || actor.AdminDepartmentIds.Contains(doc.DepartmentId));
+        (HandlesExceptions(actor) || actor.AdminDepartmentIds.Contains(doc.DepartmentId));
+
+    /// Cross-department access exceptions (D-007 records administrators; D-033 MD, VP, technical administrators).
+    public static bool HandlesExceptions(Actor actor) =>
+        actor.Has(Capability.RecordsAdministration) || actor.Has(Capability.ManageAccessExceptions);
 
     public static bool CanConfirmRegistration(Actor actor, DocumentAccessFacts doc) => CanManageAccess(actor, doc);
 

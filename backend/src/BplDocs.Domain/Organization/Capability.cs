@@ -9,4 +9,5 @@ public enum Capability
     RecordsAdministration = 4,   // cross-department exceptions, document types, templates
     AssignRestrictedRoles = 5,   // may assign roles marked IsRestricted (e.g. MD)
     SystemAdministration = 6,    // accounts/infrastructure; grants NO document visibility
+    ManageAccessExceptions = 7,  // D-033: change who can access any document and confirm drafts (no visibility, no registration)
 }

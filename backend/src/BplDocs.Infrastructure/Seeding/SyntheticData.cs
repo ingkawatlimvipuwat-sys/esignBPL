@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace BplDocs.Infrastructure.Seeding;
 
 /// Synthetic identities and reference data for development and tests. Idempotent: existing rows (matched by
-/// stable key) are left untouched. All names are invented.
+/// stable key) are left untouched, except that seeded role capabilities are brought up to date. All names are invented.
 public static class SyntheticData
 {
     public const string DevIssuer = "dev";
@@ -26,13 +26,16 @@ public static class SyntheticData
         {
             var r = await db.Roles.SingleOrDefaultAsync(x => x.Key == key, ct);
             if (r is null) { r = new Role { Id = Guid.NewGuid(), Key = key, NameEn = en, NameTh = th, Capabilities = caps.ToList(), IsRestricted = restricted }; db.Roles.Add(r); }
+            else if (!r.Capabilities.ToHashSet().SetEquals(caps)) r.Capabilities = caps.ToList();   // synthetic data: keep capabilities current
             roles[key] = r;
         }
-        await Role("md", "MD", "กรรมการผู้จัดการ", [Capability.ViewAllNoExclusions], restricted: true);
-        await Role("vp", "VP", "รองกรรมการผู้จัดการ", [Capability.ViewAllUnlessExcluded]);
+        // D-033: MD, VP and technical administrators handle access exceptions and may assign the (restricted) MD role.
+        Capability[] exceptions = [Capability.AssignRestrictedRoles, Capability.ManageAccessExceptions];
+        await Role("md", "MD", "กรรมการผู้จัดการ", [Capability.ViewAllNoExclusions, .. exceptions], restricted: true);
+        await Role("vp", "VP", "รองกรรมการผู้จัดการ", [Capability.ViewAllUnlessExcluded, .. exceptions]);
         await Role("dept-admin", "Department admin", "ผู้ดูแลฝ่าย", [Capability.AdministerDepartment]);
         await Role("records-admin", "Records administrator", "ผู้ดูแลระบบเอกสาร", [Capability.RecordsAdministration, Capability.AssignRestrictedRoles]);
-        await Role("tech-admin", "Technical administrator", "ผู้ดูแลระบบเทคนิค", [Capability.SystemAdministration]);
+        await Role("tech-admin", "Technical administrator", "ผู้ดูแลระบบเทคนิค", [Capability.SystemAdministration, .. exceptions]);
         await Role("employee", "Employee", "พนักงาน", []);
 
         foreach (var (key, en, th, eligible) in new[]

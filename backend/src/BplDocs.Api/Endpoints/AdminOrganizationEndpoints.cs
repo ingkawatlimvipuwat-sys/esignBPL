@@ -123,17 +123,21 @@ public static class AdminOrganizationEndpoints
 
     // ---- memberships --------------------------------------------------------------------------------------------
 
-    /// Records administrators manage everything. A department administrator manages only memberships in the
-    /// departments they administer, and only for roles without any capability (D-025).
+    /// Records administrators manage everything. Holders of AssignRestrictedRoles without records administration (MD, VP,
+    /// technical administrators, D-033) manage only organisation-wide memberships of restricted roles (the MD role). A department
+    /// administrator manages only memberships in the departments they administer, and only for roles without any capability (D-025).
     private static bool CanManage(BplDocs.Domain.Access.Actor a, Role role, Guid? departmentId) =>
         a.Has(Capability.RecordsAdministration)
+        || (departmentId is null && role.IsRestricted && a.Has(Capability.AssignRestrictedRoles))
         || (departmentId is { } d && a.AdminDepartmentIds.Contains(d) && AdminSupport.IsEmployeeRole(role));
+
+    private static bool CanManageAnyMembership(BplDocs.Domain.Access.Actor a) =>
+        a.Has(Capability.RecordsAdministration) || a.Has(Capability.AssignRestrictedRoles) || a.AdminDepartmentIds.Count > 0;
 
     private static async Task<IResult> ListMembershipsAsync(Guid? userId, Guid? departmentId, HttpContext c, BplDocsDbContext db, CancellationToken ct)
     {
         var actor = c.Actor();
-        var records = actor.Has(Capability.RecordsAdministration);
-        if (!records && actor.AdminDepartmentIds.Count == 0) return Problems.Forbidden("forbidden");
+        if (!CanManageAnyMembership(actor)) return Problems.Forbidden("forbidden");
         var rows = await (from m in db.Memberships.AsNoTracking()
                           join u in db.Users.AsNoTracking() on m.UserId equals u.Id
                           join r in db.Roles.AsNoTracking() on m.RoleId equals r.Id
@@ -149,7 +153,7 @@ public static class AdminOrganizationEndpoints
     private static async Task<IResult> AddMembershipAsync(MembershipRequest? req, HttpContext c, BplDocsDbContext db, CancellationToken ct)
     {
         var actor = c.Actor();
-        if (!actor.Has(Capability.RecordsAdministration) && actor.AdminDepartmentIds.Count == 0) return Problems.Forbidden("forbidden");
+        if (!CanManageAnyMembership(actor)) return Problems.Forbidden("forbidden");
         var errors = new List<(string, string)>();
         if (req?.UserId is null || req.UserId == Guid.Empty) errors.Add(("userId", "required"));
         if (req?.RoleId is null || req.RoleId == Guid.Empty) errors.Add(("roleId", "required"));
@@ -159,6 +163,9 @@ public static class AdminOrganizationEndpoints
         if (role is null) return Problems.Validation(("roleId", "unknown"));
         if (AdminSupport.RequiresRestrictedAssigner(role) && !actor.Has(Capability.AssignRestrictedRoles))
             return await AdminSupport.DenyRestrictedAsync(db, actor, c.CorrelationId(), req!.UserId, role.Id, "assign");
+        // D-033: nobody gives themselves a restricted role (e.g. MD, which ignores exclusions); someone else must assign it.
+        if (AdminSupport.RequiresRestrictedAssigner(role) && req!.UserId == actor.UserId)
+            return await AdminSupport.DenyRestrictedAsync(db, actor, c.CorrelationId(), req.UserId, role.Id, "self_assign", "self_assignment");
         if (!CanManage(actor, role, req!.DepartmentId)) return Problems.Forbidden("forbidden");
         if (!role.IsEnabled) return Problems.Invalid("role_disabled", "This role is disabled.");
         if (!await db.Users.AnyAsync(u => u.Id == req.UserId, ct)) return Problems.Validation(("userId", "unknown"));
@@ -184,7 +191,7 @@ public static class AdminOrganizationEndpoints
     private static async Task<IResult> RemoveMembershipAsync(Guid id, HttpContext c, BplDocsDbContext db, CancellationToken ct)
     {
         var actor = c.Actor();
-        if (!actor.Has(Capability.RecordsAdministration) && actor.AdminDepartmentIds.Count == 0) return Problems.Forbidden("forbidden");
+        if (!CanManageAnyMembership(actor)) return Problems.Forbidden("forbidden");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await AdminSupport.LockAsync(db, ct);
         var m = await db.Memberships.SingleOrDefaultAsync(x => x.Id == id, ct);
