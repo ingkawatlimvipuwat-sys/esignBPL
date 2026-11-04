@@ -22,7 +22,10 @@ export function SignersEditor({ docId, canEdit, help }: { docId: string; canEdit
   const [person, setPerson] = useState<Principal | null>(null)
   const [name, setName] = useState('')
   const [org, setOrg] = useState('')
+  const [open, setOpen] = useState(false)
   const err = add.error ?? remove.error
+  // Keep the card short: the add form opens on request once someone is listed.
+  const showForm = canEdit && (open || (signers.data?.length ?? 0) === 0)
 
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -34,7 +37,7 @@ export function SignersEditor({ docId, canEdit, help }: { docId: string; canEdit
   return (
     <div className="signers">
       <h3>{t('paper.signers')}</h3>
-      {help && <p className="muted">{help}</p>}
+      {help && canEdit && <p className="muted">{help}</p>}
       {signers.isPending ? <p role="status">{t('common.loading')}</p> : signers.isError ? <p className="banner banner-error" role="alert">{t('common.error')}</p>
         : signers.data.length === 0 ? <p className="muted">{t('paper.noSigners')}</p> : (
           <ol className="signer-list">
@@ -49,7 +52,10 @@ export function SignersEditor({ docId, canEdit, help }: { docId: string; canEdit
             ))}
           </ol>
         )}
-      {canEdit && (
+      {canEdit && !showForm && (
+        <div><button type="button" className="btn btn-secondary" onClick={() => setOpen(true)}>{t('paper.addSigner')}</button></div>
+      )}
+      {showForm && (
         <form className="signer-add" onSubmit={submit} aria-label={t('paper.add')}>
           <div className="chipgroup seg" role="radiogroup" aria-label={t('paper.signers')}>
             {(['person', 'outsider'] as const).map((m) => (
@@ -58,7 +64,7 @@ export function SignersEditor({ docId, canEdit, help }: { docId: string; canEdit
             ))}
           </div>
           {mode === 'person'
-            ? <PrincipalPicker label={t('paper.addPerson')} kinds={['User']} value={person} onChange={setPerson} />
+            ? <PrincipalPicker label={t('paper.searchPerson')} kinds={['User']} value={person} onChange={setPerson} />
             : (
               <div className="field-row">
                 <div className="field"><label htmlFor={`sg-name-${docId}`}>{t('paper.outsiderName')}</label>
@@ -153,6 +159,7 @@ function PaperRecord({ d, p }: { d: DocumentDetail; p: PhysicalView }) {
           <div className="kv"><dt>{t('paper.signedBy')}</dt><dd>{p.importFacts.signatoriesUnknown ? t('paper.unknown') : p.importFacts.statedSignatories.join(', ')}</dd></div>
         </dl>
       )}
+      {p.expectedSignatories.length > 0 && <p><span className="muted">{t('paper.signers')}:</span> {p.expectedSignatories.map((s) => s.displayName).join(', ')}</p>}
       <ul className="plain">
         {p.submissions.map((s, i) => (
           <li key={s.id}><a href={fileUrl(d.id, s.scanFileId)} download>{t('paper.scanN', { n: i + 1, v: s.versionNumber, name: s.submittedByDisplayName, when: formatDateTime(s.submittedAt, lang) })}</a></li>
@@ -216,10 +223,10 @@ export function PaperPanel({ d }: { d: DocumentDetail }) {
         </>
       )}
 
-      {!imported && (
+      {!imported && ['Draft', 'AwaitingSignatures', 'ReturnedForCorrection'].includes(d.status) && (
         <SignersEditor docId={d.id} canEdit={p.canEditSignatories} help={d.status === 'Draft' ? t('paper.signersHelpDraft') : t('paper.signersHelp')} />
       )}
-      {d.status !== 'Draft' && <Custody d={d} canChange={p.canRecordCustody} />}
+      {d.status === 'Completed' && <Custody d={d} canChange={p.canRecordCustody} />}
       <PaperRecord d={d} p={p} />
     </section>
   )

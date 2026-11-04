@@ -656,7 +656,9 @@
       "scanner_unavailable": "File scanning is not available right now. Try again later.",
       "status413": "The file is too large. Scan at a lower resolution.",
       "status422": "Check the values and try again."
-    }
+    },
+    "searchPerson": "Search by name",
+    "addSigner": "Add a signer"
   },
   "verify": {
     "title": "Check the signed scan",
