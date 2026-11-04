@@ -16,6 +16,9 @@ public sealed class Document
     public SignatureMethod SignatureMethod { get; set; }
     public DocumentStatus Status { get; set; }
     public Provenance Provenance { get; set; }
+    public VerificationState VerificationState { get; set; }
+    public string? CurrentCustodian { get; set; }      // copy of the latest CustodyEvent (who holds the paper original)
+    public string? CurrentPaperLocation { get; set; }
     public List<string> Tags { get; set; } = [];
     public Guid CreatorId { get; init; }
     public Guid OwnerId { get; set; }
