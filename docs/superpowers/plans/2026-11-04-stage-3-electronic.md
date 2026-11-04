@@ -2,7 +2,7 @@
 
 > **For agentic workers:** build inline, task by task, test first (write the test, see it fail, implement, see it pass), commit per task, push every 2–3 tasks. Do not spawn subagents unless the product owner asks (docs/HANDOFF.md). Steps use checkbox (`- [ ]`) syntax.
 
-**Status:** draft for product-owner review (2026-11-04). Nothing here is built. Owner questions are **[Q1]–[Q4]**; IT/policy dependencies are **[IT1]–[IT3]**. Each states the default the build uses until answered.
+**Status:** reviewed by the product owner 2026-11-04 (answers D-039: Q1 **exact spots**, Q2 default, Q3 **signer may also hand over**, Q4 default). Nothing here is built. IT/policy dependencies **[IT1]–[IT3]** keep their stated defaults until IT answers.
 
 **Goal:** an internal memo or report whose type allows e-signing (D-034) can be routed to the right people in stages, signed on a phone, tablet or computer with a finger, pen or mouse, returned for correction or rejected, and completed into a final PDF with an evidence record, without ever showing "signed" or "completed" before the server has durably recorded it.
 
@@ -17,27 +17,27 @@
 6. A lost connection never produces a false "signed": retrying is safe and the screen says the signature is not confirmed.
 7. (Manual, needs hardware and IT) real target devices and the VPN — a checklist, not an automated test.
 
-**Out of scope (later):** e-mail/LINE notifications and reminders [IT3]; certificate-backed PDF signatures or a company digital seal [IT2]; delegation (signing on someone else's behalf is never allowed — handoff §2); OCR; evidence-package export beyond the final PDF and the evidence JSON; precise signature-field placement if [Q1] keeps the default.
+**Out of scope (later):** e-mail/LINE notifications and reminders [IT3]; certificate-backed PDF signatures or a company digital seal [IT2]; signing on someone else's behalf (never allowed — handoff §2; a handover moves the assignment to the other person, who signs as themselves); OCR; evidence-package export beyond the final PDF and the evidence JSON.
 
 ---
 
 ## What the owner will see (plain English)
 
-1. **Set up the signing route (admin, at confirmation):** after ticking *Electronic* (D-034), the admin lists who signs, in stages: e.g. stage 1 the manager, stage 2 two VPs side by side, stage 3 the MD. They choose how stages open: **one after another** (default), **all at once**, or **the admin opens each stage by hand**. People who are excluded from the document cannot be added.
+1. **Set up the signing route (admin, at confirmation):** the creator may suggest signers in the draft. After ticking *Electronic* (D-034), the admin lists who signs, in stages: e.g. stage 1 the manager, stage 2 two VPs side by side, stage 3 the MD. They choose how stages open: **one after another** (default), **all at once**, or **the admin opens each stage by hand**. People who are excluded from the document cannot be added. **Placing signatures:** for each signer the admin taps "Place signature", then taps the spot on the page where it goes (a box they can move or resize). The route cannot start until every required signer has a spot.
 2. **Signers see it in My actions → To sign** when their stage opens. Being on the route lets them see the document straight away, but they can only sign once their stage is open ("Assigned — not yet your turn").
-3. **Signing on a phone:** read the whole document → tap **Sign** → draw a signature on a large pad (or use a saved one) → a confirmation sheet shows exactly what is being signed (document, version, your role) and the signature as it will appear → tick "I intend to sign this document" → confirm your identity again → **Sign**. The screen says "Not signed until the server confirms" until it does.
-4. **Other choices for a signer:** **Return for correction** (with a comment) or **Reject** [Q4].
+3. **Signing on a phone:** read the whole document (your spot is highlighted) → tap **Sign** → draw a signature on a large pad (or use a saved one) → a confirmation sheet shows exactly what is being signed (document, version, your role) and the signature as it will appear → tick "I intend to sign this document" → confirm your identity again → **Sign**. The screen says "Not signed until the server confirms" until it does.
+4. **Other choices for a signer:** **Return for correction** or **Reject** (both with a reason), or **Hand over** to another company person with a reason (e.g. "on leave; Khun Wipa signs for Finance"). The new person signs as themselves in the same spot; the route and history show the handover.
 5. **Corrections:** the admin uploads a corrected version; everyone signs again; earlier signatures stay on the earlier version for the record.
 6. **Late additions:** the admin can add a signer while the route is still open. A route is only finished when the admin marks it **final**; until then the screen says "All current signatures collected; route not final".
-7. **Completion:** when everyone required has signed a final route, the system builds the final PDF: the original pages plus a **signature page** listing each signature with name, role, date and time, the document reference and the version fingerprint [Q1]. It shows "Finalising…" until that file is safely stored, then "Completed".
+7. **Completion:** when everyone required has signed a final route, the system builds the final PDF: each signature drawn in its spot on the original pages, plus a short **evidence page** at the end listing each signature with name, role, date and time, any handover, the document reference and the version fingerprint. It shows "Finalising…" until that file is safely stored, then "Completed".
 8. **Saved signature (D-002):** under Account › Signature, draw once and reuse. Using it still requires the intent tick and identity confirmation each time.
 
-## Owner questions (defaults in brackets)
+## Owner answers (2026-11-04, D-039)
 
-- **[Q1] Where do signatures appear?** [Default: on a signature page added at the end of the final PDF — no setup per document. Placing signatures on exact spots in the original pages can be added later; it needs the admin to mark each spot on every document.]
-- **[Q2] Who sets up the route?** [Default: the department admin when confirming the draft (and later changes). The creator can suggest signers in the draft, which the admin confirms or changes.]
-- **[Q3] A signer is away or has left:** [Default: the department admin may replace them with another person; the history records who was replaced, by whom and why; the replacement signs as themselves. A signer cannot hand their signature over to someone else.]
-- **[Q4] What can a signer do besides sign?** [Default: **Return for correction** (pauses the route; the admin fixes it) and **Reject** (stops the request; only the admin can start a new request). Both need a written reason, visible in the history.]
+- **[Q1] Exact spots.** Signatures are drawn where the admin placed them on the original pages; an evidence page is still added at the end (the human-readable part of the evidence, not an alternative placement). Every required assignment needs a confirmed spot before its stage can be released. After a correction (new version) the old spots are copied as suggestions and the admin must confirm them, because pages may have moved.
+- **[Q2] Default:** the department admin sets up and changes the route; the creator can suggest signers in the draft.
+- **[Q3] Signer may also hand over.** Besides the admin replacing a signer, an assigned signer who has not yet signed may hand their place to another active company person with a written reason. Rules: the new person must not be excluded or already on the route; the spot and stage stay the same; the original assignment is closed as "handed over" (the original signer keeps view access only if they have it for another reason); route, history and evidence page show both people. This is not delegation: nobody signs as someone else.
+- **[Q4] Default:** a signer can **Return for correction** or **Reject**, each with a written reason.
 
 ## IT / policy dependencies (defaults in brackets)
 
@@ -87,7 +87,7 @@ New `DocumentStatus` values: `InProgress = 6`, `Finalising = 7`, `Rejected = 8` 
 |---|---|---|
 | `WorkflowRevision` | `Id, DocumentId, VersionId, Number, Mode (Ordered/AnyOrder/Manual), IsFinal, CreatedBy/At, ClosedAt?, ClosedReason?` | one open revision per document (partial unique index); a revision is bound to one version; closed revisions are history |
 | `RouteStage` | `Id, RevisionId, Order, Name?, ReleasedAt?, ReleasedBy?` | released once, never un-released |
-| `SignatoryAssignment` | `Id, StageId, RevisionId, UserId, Required, Status (Assigned/Signed/Paused/Removed/Replaced/Returned/Rejected), ReplacedById?, RemovedReason?, CreatedBy/At` | one active assignment per (revision, user); excluded users refused (409 `principal_excluded`); assignment grants view (fills `DocumentAccessFacts.SignatoryUserIds` and the SQL filter — parity tests) |
+| `SignatoryAssignment` | `Id, StageId, RevisionId, UserId, Required, Status (Assigned/Signed/Paused/Removed/Replaced/HandedOver/Returned/Rejected), ReplacedById?, HandedOverFromId?, ChangeReason?, FieldPage, FieldX, FieldY, FieldW, FieldH (0–1 of the page, null until placed), FieldConfirmed, CreatedBy/At` | one active assignment per (revision, user); excluded users refused (409 `principal_excluded`); assignment grants view (fills `DocumentAccessFacts.SignatoryUserIds` and the SQL filter — parity tests) |
 | `SignatureEvidence` (append-only, trigger) | `Id, AssignmentId (unique), DocumentId, VersionId, RevisionId, SignerId, SignedAt (server), BasePdfSha256, ManifestSha256, AuthTime, AuthMethod, IntentText, IntentLanguage, Source (Drawn/Stored), StrokesJson (bounded), StrokesSha256, IdempotencyKey, PreviousEvidenceSha256?, EvidenceSha256` | unique per assignment = no double signing; hashes computed server-side from stored values |
 | `StoredSignature` | `UserId, StrokesJson, CreatedAt, ReplacedAt?` | one current per user; history kept |
 | `FileRole` | + `FinalPdf = 3, EvidenceJson = 4` | outside the content manifest, like `SignedScan` |
@@ -107,6 +107,8 @@ Strokes JSON limits (fail closed): at most 50 strokes, 5,000 points in total, co
 | `POST /documents/{id}/route/revisions` | dept admin | explicit new revision after completion (gate 3); old completion untouched |
 | `POST /documents/{id}/route/assignments/{aid}/replace` | dept admin [Q3] | `{ userId, reason }`; audited `route.signer_replaced` |
 | `POST /documents/{id}/route/finalise` | dept admin | sets `IsFinal`; may trigger finalisation |
+| `PUT /documents/{id}/route/assignments/{aid}/field` | dept admin | `{ page, x, y, w, h }` (0–1, inside the page, minimum size); 422 `field_out_of_page`; release refused with 409 `field_missing` while a required assignment has no confirmed spot |
+| `POST /documents/{id}/route/assignments/{aid}/hand-over` | the assigned signer (not yet signed, not paused) [Q3] | `{ userId, reason }`; new person active, not excluded, not on the route (409 `principal_excluded` / `duplicate`); audited `route.handed_over`; the new person sees it in To sign |
 | `POST /documents/{id}/signatures` | the assigned signer | `{ assignmentId, versionId, revisionId, manifestSha256, strokes \| useStored, intentConfirmed, expectedVersion }` + `Idempotency-Key`; checks in order: view, active assignment for caller, stage released, revision current, version current and hashes equal (409 `stale_version` — gate 4), fresh identity confirmation (401 `reauthentication_required` [IT1]), intent ticked, strokes valid; replay returns the same evidence (gate 6) |
 | `POST /documents/{id}/return` | assigned signer or dept admin | `{ reason }` → ReturnedForCorrection, pauses assignments |
 | `POST /documents/{id}/reject` | assigned signer [Q4] | `{ reason }` → Rejected |
@@ -121,7 +123,7 @@ Excluding a person who holds an active assignment: 409 `active_signatory` with a
 ## Tasks
 
 ### Task 1 — Spike: final PDF with PdfPig (decide library)
-- [ ] Throwaway test project: merge a synthetic multi-page PDF with a generated signature page (Thai + English text using embedded Noto Sans Thai, stroke paths); render both with PdfPig text extraction and a page-count check; inspect visually by rasterising with Chromium (screenshot of the PDF in the browser).
+- [ ] Throwaway test project: (a) draw signature strokes onto chosen spots of existing pages of a synthetic multi-page PDF (incl. a rotated page and a page with a crop box) without changing the original content; (b) append an evidence page with Thai + English text using embedded Noto Sans Thai; check page count and text extraction, and inspect visually by rasterising with Chromium.
 - [ ] Record the result and the chosen library as D-039 (PdfPig, or PDFsharp 6.2.4 MIT if PdfPig fails on Thai or merging). No production code.
 
 ### Task 2 — Domain: route and workflow rules (pure)
@@ -152,8 +154,13 @@ Excluding a person who holds an active assignment: 409 `active_signatory` with a
 ### Task 9 — Page viewer with pdf.js
 - [ ] Pin `pdfjs-dist` (exact version ≥ 2 weeks old, Apache-2.0 licence file), copy the worker to `public/` at build, `isEvalSupported: false`, no scripting, no annotations layer; CSP adds `worker-src 'self'` only; test that a PDF with JavaScript is still rejected at upload (D-010) and the viewer renders all pages on a phone viewport.
 
+### Task 9b — Signature spots (placement)  *(Q1)*
+- [ ] Backend: field endpoint and validation; confirm/release refuse missing spots (409 `field_missing`); a new version copies spots as unconfirmed suggestions.
+- [ ] Frontend: in the route builder, "Place signature" per signer → tap the pdf.js page to drop a box, drag to move, handles to resize; keyboard alternative (page number + position presets); on the signer's screen their own spot is highlighted.
+- [ ] Tests: coordinates normalised to page size (rotation, crop box), boxes outside the page refused, phone and desktop placement give the same normalised result.
+
 ### Task 10 — Finalisation worker  *(library from Task 1)*
-- [ ] Background service consuming `FinalisationJob`: builds final PDF (original + signature page per [Q1]) and evidence JSON, stores both through `IFileStore` (never overwrite), records hashes, then sets Completed in one transaction. Tests: worker crash between file write and commit → retried, no duplicate files accepted, document stays Finalising (I3); missing artifact never Completed (§11 "no completed record points at a missing artifact"); deterministic output for the same inputs.
+- [ ] Background service consuming `FinalisationJob`: builds final PDF (signatures drawn in their spots on the original pages + evidence page) and evidence JSON, stores both through `IFileStore` (never overwrite), records hashes, then sets Completed in one transaction. Tests: worker crash between file write and commit → retried, no duplicate files accepted, document stays Finalising (I3); missing artifact never Completed (§11 "no completed record points at a missing artifact"); deterministic output for the same inputs.
 
 ### Task 11 — Signature pad and stored signature (frontend)
 - [ ] UI spec §6: pointer events relative to the pad, normalised points, no CSS rotation, rescale on orientation change, crop to ink bounds; works with mouse, finger, pen; Account › Signature (draw, replace, remove).
@@ -165,6 +172,10 @@ Excluding a person who holds an active assignment: 409 `active_signatory` with a
 
 ### Task 13 — Route tab, confirm-panel route builder, My actions, My requests
 - [ ] Route tab (stages, people, states, mode, "route not final" banner, Add signer, Finalise); confirm panel for Electronic shows the route builder inline (same pattern as paper signers); My actions "To sign" and "Not yet your turn"; My requests shows who has it now and what is missing.
+
+### Task 13b — Hand over  *(Q3)*
+- [ ] Tests: signer hands over with reason; the new person gets the assignment (same stage and spot) and sees To sign; the original signer can no longer sign; excluded/duplicate/inactive targets refused; no handover after signing or while paused; handover shown in route, history and evidence page; nobody can hand over someone else's place.
+- [ ] UI: "Hand over" under Other options with a person picker and reason; one confirmation step.
 
 ### Task 14 — Excluded-signatory conflict and access changes during signing
 - [ ] Excluding an active signatory → 409 `active_signatory`; "Remove from route and exclude" is one transaction; permission change racing with signing (excluded between page load and Sign) → 404/403, nothing recorded.
@@ -182,4 +193,6 @@ Excluding a person who holds an active assignment: 409 `active_signatory` with a
 - **Identity confirmation** is only as strong as the company identity provider and MFA [IT1]; development simulates it.
 - **Phones and VPN** are untested until the pilot devices are available (handoff weak point "Mobile VPN usability").
 - **Thai text in generated PDFs** depends on Task 1; if PdfPig cannot place Thai marks correctly, PDFsharp 6.2.4 (MIT, no longer updated under MIT) is the fallback, which is a maintenance risk.
-- **Scope:** this is the largest stage (16 tasks). Each task ends with passing tests and a commit; the owner can review after Tasks 7 (signing works through the API) and 13 (screens).
+- **Signature spots** add setup work for admins on every document and make the build larger (Task 9b); pages that change between versions need the spots re-confirmed.
+- **Handover** lets a signer pass their place to anyone in the company; the safeguard is visibility (route, history, evidence page), not approval. If that proves too loose, admin approval of handovers can be added.
+- **Scope:** this is the largest stage (18 tasks). Each task ends with passing tests and a commit; the owner can review after Tasks 7 (signing works through the API) and 13 (screens).
