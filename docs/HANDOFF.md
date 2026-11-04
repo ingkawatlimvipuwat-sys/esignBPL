@@ -17,8 +17,8 @@ Updated 2026-11-04. Branch: `claude/beautiful-fermat-5rfdjy` (push only, no PR u
 - Brand assets: `frontend/public/brand/`. Brand guide PDF was uploaded in chat (not in repo): colours Black Grey #201B18, Grey #A3A0A1, Snow #F2F2F2, Deep Red #59091E, Blood Red #C7233E (primary action), Light Red #EE2645 (large accents only); fonts Inter / Noto Sans Thai SemiCondensed / Sarabun.
 
 ## State (verified 2026-11-04)
-- Stage 0 + Stage 1 complete and tested locally with synthetic data; D-033 and D-034 implemented on top: backend 251 tests, frontend 60 tests, Playwright e2e 1 (Stage 1 gate scenario, now ticks a signing method) — all passing. Backup→restore verified earlier (not re-run).
-- Thai UI strings added for D-033/D-034 were written without a native-speaker check; have someone read them (search th.json for `helpAssigner`, `self_assignment`, `methodNote`, `methodRequired`, `methodPhysicalOnly`, `methodAlreadySigned`, `ManageAccessExceptions`).
+- Stage 0, Stage 1 and **Stage 2 (paper signing)** complete and tested locally with synthetic data, plus D-033/D-034: backend 316 tests, frontend 70 tests, Playwright e2e 2 (Stage 1 and Stage 2 scenarios), `dotnet build -warnaserror` clean, `npm run build` OK — all run 2026-11-04. Backup→restore verified earlier (Stage 1; not re-run with Stage 2 tables).
+- Thai UI strings added since D-033 (admin MD assignment, signing method, all `paper.*`, `verify.*`, `cover.*`, `form.import.*`, `importErrors.*` keys in th.json) were written without a native-speaker check; have someone read them.
 - Not production-ready: no real IdP/MFA tested, dev scanner only, local disk instead of SMB share, reconciler not scheduled (D-030), DB role split not enforced (D-009). See README "Status".
 
 ## Run locally (container facts)
@@ -48,7 +48,7 @@ cd frontend && npm run dev -- --host 127.0.0.1      # :5173, proxies /api to :50
   5. Should a secretary be able to download, or view only?
   (A secretary never signs for anyone — already fixed in the handoff.)
 
-## Next work (owner chose Stage 2; IT is busy)
-1. ~~D-033, D-034~~ done (commits 740addb, 9891f17).
-2. ~~Write the Stage 2 plan~~ drafted: `docs/superpowers/plans/2026-11-04-stage-2-physical.md` (owner answered Q1–Q4 = defaults, D-037). Original brief: write the Stage 2 plan (`docs/superpowers/plans/…-stage-2-physical.md`) from handoff §3 "Physical signature path", §10 Stage 2 gate, UI spec §4.5 (Physical / Already-signed paths), §4.6 (verify scan), §4.7–4.8. Key items: expected signatories, printable cover sheet with reference QR (QR = reference only, resolves after sign-in), signed-scan upload, verification checklist (visual check, not proof of identity), return for correction, paper custodian/location, historical import with explicit unknowns, "To verify" in My actions. Gate: upload alone never marks verified; failed verification returns for correction; imported records keep unknown dates distinct from upload dates; final record keeps original PDF + signed scan + verification + history.
-3. Show the owner the plan in plain English before building. Build inline, test-first, commit per task, push.
+## Next work
+1. ~~D-033, D-034~~ done. ~~Stage 2 plan~~ (`docs/superpowers/plans/2026-11-04-stage-2-physical.md`, owner answers D-037) and ~~Stage 2 build~~ done (D-038 lists the defaults chosen while building; show them to the owner).
+2. Ask the owner what is next. Candidates: Stage 3 plan (electronic signing; first an engineering decision on the signature/evidence mechanism, handoff §3); re-run backup/restore with Stage 2 tables; Thai review; owner walkthrough of the paper-signing screens.
+3. Owner feedback 2026-11-04: worried the flow is complex for end users — keep screens to one clear next step (the paper card does this); prefer removing options over adding them.

@@ -1,10 +1,10 @@
 # BPL eSign — internal document register and signing
 
-Status: Stage 0–1 (foundations and central register) implemented and verified locally. **Not production-ready**; see "Status" below.
+Status: Stage 0–1 (foundations and central register) and Stage 2 (paper signing: expected signers, cover sheet with reference QR, signed-scan upload, verification, return for correction, paper custody, historical import) implemented and verified locally. **Not production-ready**; see "Status" below.
 
 - Requirements: `docs/design/DOCUMENT-MANAGEMENT-DESIGN.md`
 - UI spec: `docs/superpowers/specs/2026-11-03-document-management-ui-design.md`
-- Plan: `docs/superpowers/plans/2026-11-03-stage-0-1-register.md`
+- Plans: `docs/superpowers/plans/2026-11-03-stage-0-1-register.md`, `docs/superpowers/plans/2026-11-04-stage-2-physical.md`
 - Decisions: `docs/DECISIONS.md`
 
 ## Status
@@ -16,9 +16,9 @@ Everything below runs on a developer machine with synthetic data. Verified at th
 | What | Command | Result |
 |---|---|---|
 | Backend build, warnings as errors | `cd backend && dotnet build -nologo -warnaserror` | 0 warnings, 0 errors |
-| Backend tests (domain policy matrix, PostgreSQL integration, API, storage, uploads) | `cd backend && dotnet test` | 209 passed, 0 failed |
-| Frontend types, component tests, production build | `cd frontend && npm ci && npm run typecheck && npm test && npm run build` | typecheck clean; 52 component tests passed (13 files); build succeeded |
-| End-to-end (register, confirm, exclude a VP, share, download) in Chromium | `cd frontend && npx playwright test` | 1 passed |
+| Backend tests (domain policy matrix, PostgreSQL integration, API, storage, uploads) | `cd backend && dotnet test` | 316 passed, 0 failed (2026-11-04) |
+| Frontend types, component tests, production build | `cd frontend && npm ci && npm run typecheck && npm test && npm run build` | typecheck clean; 70 component tests passed (15 files); build succeeded (2026-11-04) |
+| End-to-end in Chromium: Stage 1 (register, confirm, exclude a VP, share, download) and Stage 2 (signers, cover sheet QR, scan, return, corrected scan, verify, QR access) | `cd frontend && npx playwright test` | 2 passed (2026-11-04) |
 | Backup and verified restore (database + files, SHA-256 per file) | `scripts/backup.sh`, `scripts/restore-verify.sh` | `docs/operations/BACKUP-RESTORE.md` has the real output, including the corruption negative test |
 
 What exists: synthetic identities and switcher, central authorization (MD, VP, exclusions, grants, department and records administration), versioned immutable PDF storage with a recoverable upload protocol, metadata and text search, access management with exclusion requests, append-only audit history, Thai/English UI, admin screens.

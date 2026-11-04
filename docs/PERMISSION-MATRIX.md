@@ -31,6 +31,7 @@ All names are `Class.Method`. Namespaces: `BplDocs.Domain.Tests` (APM, ACT, ACTO
 | ADMG | `AdminGuardApiTests` | `.../Api/AdminGuardApiTests.cs` |
 | ADMR | `AdminRestrictedRoleApiTests` | `.../Api/AdminRestrictedRoleApiTests.cs` |
 | AEX | `AccessExceptionApiTests` | `.../Api/AccessExceptionApiTests.cs` |
+| PHY | `PhysicalApiTests` (signers), `SignedScanApiTests` (SCAN), `VerificationApiTests` (VER), `ImportApiTests` (IMP), `WorkListApiTests` (WL), `Stage2GateTests` (GATE2), `PhysicalPolicyTests` (PPOL) | `.../Api/*.cs`, `BplDocs.Domain.Tests/PhysicalPolicyTests.cs` |
 
 `VIS.Sql_filter_matches_domain_policy_for_full_matrix` compares `VisibleTo` with `CanView` for every user in its fixture against every document, including: MD, disabled MD, VP, user-excluded VP, role-excluded VP, department-scoped VP, department admin, creator, creator excluded, auditor via group grant, group-excluded member with a user grant, revoked grantee, tech admin, records admin, enabled and disabled role grants, disabled-role exclusion. It is cited below as "VIS (full matrix)".
 
@@ -214,6 +215,23 @@ Endpoints: `POST/GET/DELETE /api/v1/admin/memberships` (`AdminOrganizationEndpoi
 | Anyone, to themselves | N (403 `self_assignment`, audited) | `AEX.Nobody_can_give_a_restricted_role_to_themselves_and_the_attempt_is_audited` |
 | Employee | N (403) | `AEX.Md_vp_and_tech_admin_assign_and_remove_the_md_role_but_only_that_role` |
 | Last records administrator | cannot be removed or deactivated | `ADMG.Last_holder_of_md_or_records_administration_cannot_be_removed_or_deactivated` |
+
+## Paper signing (Stage 2)
+
+Endpoints: `PhysicalEndpoints.cs`. Every endpoint first requires `CanView` (neutral 404 otherwise). "Paper admin" = administrator of the document's department, or records administrator, who can view it (`CanSubmitSignedScan` / `CanVerifyPhysical`).
+
+| Actor | Read signers / paper record | Edit expected signers | Upload signed scan | Verify / return | Record custody | Proof |
+|---|---|---|---|---|---|---|
+| Dept admin, own dept | Y | Y (Draft, AwaitingSignatures, ReturnedForCorrection) | Y | Y, but not their own upload while another checker exists (D-037 Q1) | Y | PPOL.*, SCAN.*, VER.`Uploader_cannot_verify_when_another_checker_exists`, VER.`Custody_can_be_updated_later_and_history_is_kept` |
+| Records admin with view (granted) | Y | Y (as above) | Y | Y; sole checker may verify own upload, flagged | Y | PPOL.`Records_admin_needs_view_access_too`, VER.`Sole_eligible_checker_may_verify_their_own_upload_and_it_is_flagged` |
+| Records admin without view | N (404) | N | N | N | N | PPOL.`Records_admin_needs_view_access_too` |
+| Creator | Y | Y while Draft only | N (403) | N (403) | N (403) | PHY.`Creator_cannot_edit_after_confirmation_but_the_admin_can_until_the_scan_is_in`, SCAN.`Only_paper_admins_may_upload_and_the_scan_follows_view_rules`, VER.`Non_checkers_cannot_verify_and_non_viewers_get_404` |
+| MD, VP (incl. D-033 exception managers) | Y | N (403) | N (403) | N (403) | N (403) | PPOL.`Others_cannot_submit_or_verify`, SCAN/VER rights tests |
+| Excluded admin / excluded VP | N (404) | N | N | N | N | PPOL.`Excluded_dept_admin_cannot_submit_or_verify`, WL.`Excluded_admin_sees_no_work_for_that_document` |
+| Listed expected signer (company person) without other rights | N (404): listing gives no access (D-037 Q4) | N | N | N | N | PHY.`Listing_a_company_person_gives_them_no_access` |
+| Unrelated employee | N (404) | N | N | N | N | PHY.`Who_may_edit_and_removal_keeps_history`, VER.`Non_checkers_cannot_verify_and_non_viewers_get_404` |
+
+QR reference lookup (`GET /documents/by-reference/{reference}`): viewers get the id; everyone else the same 404 as an unknown reference (WL.`Reference_lookup_answers_only_people_who_may_view`). Signed-scan files download through the ordinary file endpoint with the same view rules (SCAN.`Only_paper_admins_may_upload_and_the_scan_follows_view_rules`).
 
 ## Register in a department
 

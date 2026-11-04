@@ -2,7 +2,7 @@
 
 > **For agentic workers:** build inline, task by task, test first (write the test, see it fail, implement, see it pass), commit per task, push every 2–3 tasks. Do not spawn subagents unless the product owner asks (docs/HANDOFF.md). Steps use checkbox (`- [ ]`) syntax.
 
-**Status:** reviewed by the product owner 2026-11-04; owner questions **[Q1]–[Q4]** answered — the stated default was chosen for all four (D-037). Nothing here is built yet.
+**Status:** reviewed by the product owner 2026-11-04; owner questions **[Q1]–[Q4]** answered — the stated default was chosen for all four (D-037). **Built 2026-11-04** (tasks 1–13; defaults chosen during the build are D-038; verification counts in docs/HANDOFF.md). Deviations from this text: admins may also edit signers while AwaitingSignatures; a Completed record refuses new versions; `qrcode-generator` replaced `qrcode` (no dependencies).
 
 **Goal:** a paper-signed document can be followed from draft to a verified, complete record in the system: the department admin lists who must sign, prints a cover sheet with a reference QR code, uploads the signed scan, checks it against a written checklist, and either marks it verified or returns it for correction. Old paper documents can be imported with honest "unknown" values. Everyone sees their pending work in My actions / My requests.
 
