@@ -210,7 +210,8 @@ public static class DocumentQueryEndpoints
         var names = await db.Users.AsNoTracking().Where(u => actorIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
         return rows.Select(r => new ActivityItem(r.OccurredAt,
             r.ActorUserId is { } a ? names.GetValueOrDefault(a) : "System", r.EventType,
-            SafeSummary(r.SummaryJson, full: r.EventType.StartsWith("access.") || (canManage && r.EventType.StartsWith("exclusion")), canManage))).ToList();
+            // Paper-signing events (signers, scans, checks, custody) are shown in full to every viewer, like access changes.
+            SafeSummary(r.SummaryJson, full: r.EventType.StartsWith("access.") || r.EventType.StartsWith("physical.") || (canManage && r.EventType.StartsWith("exclusion")), canManage))).ToList();
     }
 
     private static bool NamesPrincipal(AuditEvent e, Guid userId)

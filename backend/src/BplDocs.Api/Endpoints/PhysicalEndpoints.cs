@@ -24,6 +24,180 @@ public static class PhysicalEndpoints
         g.MapPost("/documents/{id:guid}/expected-signatories", AddSignerAsync);
         g.MapDelete("/documents/{id:guid}/expected-signatories/{sid:guid}", RemoveSignerAsync);
         g.MapPost("/documents/{id:guid}/signed-scans", SubmitScanAsync);
+        g.MapGet("/documents/{id:guid}/physical", PhysicalAsync);
+        g.MapPost("/documents/{id:guid}/verifications", VerifyAsync);
+        g.MapPost("/documents/{id:guid}/custody", CustodyAsync);
+    }
+
+    public sealed record SignatoryAnswerRequest(Guid ExpectedSignatoryId, bool Present, DateOnly? StatedDate);
+    public sealed record VerifyRequest(Guid? SubmissionId, Dictionary<string, bool>? Checks, List<SignatoryAnswerRequest>? Signatories,
+        string? Custodian, string? Location, VerificationOutcome? Outcome, string? Reason, uint ExpectedVersion);
+    public sealed record CustodyRequest(string? Custodian, string? Location);
+
+    public sealed record SubmissionDto(Guid Id, Guid VersionId, int VersionNumber, Guid ScanFileId, string OriginalFilename, string? Sha256,
+        long SizeBytes, Guid SubmittedBy, string SubmittedByDisplayName, DateTimeOffset SubmittedAt);
+    public sealed record SignatoryAnswerDto(Guid ExpectedSignatoryId, string DisplayName, bool Present, DateOnly? StatedDate);
+    public sealed record VerificationDto(Guid Id, Guid? SubmissionId, Guid CheckerId, string CheckerDisplayName, DateTimeOffset CheckedAt,
+        VerificationOutcome Outcome, Dictionary<string, bool> Checks, List<SignatoryAnswerDto> Signatories, string? Custodian, string? Location,
+        string? Reason, bool VerifiedByUploader);
+    public sealed record ImportFactsDto(bool SignatoriesUnknown, List<string> StatedSignatories, DateOnly? SigningDate, bool SigningDateUnknown,
+        string Custodian, string Location);
+    public sealed record CustodyDto(string Custodian, string Location, string RecordedByDisplayName, DateTimeOffset RecordedAt, CustodySource Source);
+    public sealed record PhysicalView(List<SignerDto> ExpectedSignatories, List<SubmissionDto> Submissions, List<VerificationDto> Verifications,
+        ImportFactsDto? ImportFacts, List<CustodyDto> Custody, bool CanEditSignatories, bool CanSubmit, bool CanVerify, string? VerifyBlockedReason,
+        IReadOnlyList<string> CheckKeys);
+
+    private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    // ---- physical record (read) ---------------------------------------------------------------------------------
+
+    private static async Task<IResult> PhysicalAsync(Guid id, HttpContext c, BplDocsDbContext db, CancellationToken ct)
+    {
+        var actor = c.Actor();
+        var facts = await db.LoadFactsAsync(id, ct);
+        if (facts is null || !DocumentAccessPolicy.CanView(actor, facts)) return Problems.DocumentNotFound();
+        var doc = await db.Documents.AsNoTracking().SingleAsync(d => d.Id == id, ct);
+
+        var signers = await SignersAsync(db, id, ct);
+        var allSigners = await db.ExpectedSignatories.AsNoTracking().Where(s => s.DocumentId == id).ToListAsync(ct);   // incl. removed, for old attempts
+        var subs = await (from s in db.PhysicalSubmissions.AsNoTracking().Where(s => s.DocumentId == id)
+                          join f in db.FileArtifacts.AsNoTracking() on s.ScanFileId equals f.Id
+                          join v in db.DocumentVersions.AsNoTracking() on s.VersionId equals v.Id
+                          orderby s.SubmittedAt, s.Id
+                          select new { s, f.OriginalFilename, f.Sha256, f.SizeBytes, v.Number }).ToListAsync(ct);
+        var checks = await db.PhysicalVerifications.AsNoTracking().Where(v => v.DocumentId == id).OrderBy(v => v.CheckedAt).ThenBy(v => v.Id).ToListAsync(ct);
+        var custody = await db.CustodyEvents.AsNoTracking().Where(e => e.DocumentId == id).OrderBy(e => e.RecordedAt).ThenBy(e => e.Id).ToListAsync(ct);
+        var import = await db.ImportFacts.AsNoTracking().SingleOrDefaultAsync(f => f.DocumentId == id, ct);
+
+        var userIds = subs.Select(x => x.s.SubmittedBy).Concat(checks.Select(v => v.CheckerId)).Concat(custody.Select(e => e.RecordedBy))
+            .Concat(allSigners.Where(s => s.UserId != null).Select(s => s.UserId!.Value)).Distinct().ToList();
+        var names = await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
+        string Name(Guid u) => names.GetValueOrDefault(u, "?");
+        string SignerName(Guid sid) => allSigners.FirstOrDefault(s => s.Id == sid) is { } s ? (s.UserId is { } u ? Name(u) : s.ExternalName!) : "?";
+
+        var (canVerify, blocked) = await VerifyStateAsync(db, actor, facts, doc, ct);
+        return Results.Ok(new PhysicalView(
+            signers,
+            subs.Select(x => new SubmissionDto(x.s.Id, x.s.VersionId, x.Number, x.s.ScanFileId, x.OriginalFilename, x.Sha256, x.SizeBytes,
+                x.s.SubmittedBy, Name(x.s.SubmittedBy), x.s.SubmittedAt)).ToList(),
+            checks.Select(v => new VerificationDto(v.Id, v.SubmissionId, v.CheckerId, Name(v.CheckerId), v.CheckedAt, v.Outcome,
+                System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, bool>>(v.ChecksJson, Json) ?? [],
+                (System.Text.Json.JsonSerializer.Deserialize<List<SignatoryAnswerRequest>>(v.SignatoriesJson, Json) ?? [])
+                    .Select(a => new SignatoryAnswerDto(a.ExpectedSignatoryId, SignerName(a.ExpectedSignatoryId), a.Present, a.StatedDate)).ToList(),
+                v.Custodian, v.Location, v.Reason, v.VerifiedByUploader)).ToList(),
+            import is null ? null : new ImportFactsDto(import.SignatoriesUnknown, import.StatedSignatories, import.SigningDate, import.SigningDateUnknown, import.Custodian, import.Location),
+            custody.Select(e => new CustodyDto(e.Custodian, e.Location, Name(e.RecordedBy), e.RecordedAt, e.Source)).ToList(),
+            DocumentAccessPolicy.CanEditExpectedSignatories(actor, facts, doc.Status),
+            DocumentAccessPolicy.CanSubmitSignedScan(actor, facts) && PhysicalWorkflow.Next(doc.Status, doc.VerificationState, PhysicalAction.SubmitScan).Error is null,
+            canVerify, blocked, VerificationRules.CheckKeys));
+    }
+
+    /// Whether the actor may verify now. D-037 Q1: the uploader of the latest scan may verify it only when nobody else is eligible.
+    private static async Task<(bool CanVerify, string? Blocked)> VerifyStateAsync(BplDocsDbContext db, Actor actor, DocumentAccessFacts facts, Document doc, CancellationToken ct)
+    {
+        if (!DocumentAccessPolicy.CanVerifyPhysical(actor, facts)) return (false, null);
+        if (PhysicalWorkflow.Next(doc.Status, doc.VerificationState, PhysicalAction.VerifyPass).Error is not null) return (false, null);
+        var latest = await db.PhysicalSubmissions.AsNoTracking().Where(s => s.DocumentId == doc.Id).OrderByDescending(s => s.SubmittedAt).ThenByDescending(s => s.Id).FirstOrDefaultAsync(ct);
+        if (doc.Status == DocumentStatus.AwaitingVerification && latest?.SubmittedBy == actor.UserId && await OtherCheckerExistsAsync(db, actor.UserId, facts, ct))
+            return (false, "second_checker_required");
+        return (true, null);
+    }
+
+    private static async Task<bool> OtherCheckerExistsAsync(BplDocsDbContext db, Guid except, DocumentAccessFacts facts, CancellationToken ct)
+    {
+        var roles = await db.Roles.AsNoTracking().Where(r => r.IsEnabled).ToListAsync(ct);
+        var deptAdminRoles = roles.Where(r => r.Capabilities.Contains(BplDocs.Domain.Organization.Capability.AdministerDepartment)).Select(r => r.Id).ToList();
+        var recordsRoles = roles.Where(r => r.Capabilities.Contains(BplDocs.Domain.Organization.Capability.RecordsAdministration)).Select(r => r.Id).ToList();
+        var candidates = await db.Memberships.AsNoTracking()
+            .Where(m => m.UserId != except && ((m.DepartmentId == facts.DepartmentId && deptAdminRoles.Contains(m.RoleId)) || (m.DepartmentId == null && recordsRoles.Contains(m.RoleId))))
+            .Select(m => m.UserId).Distinct().ToListAsync(ct);
+        foreach (var uid in candidates)
+            if (await ActorLoader.LoadAsync(db, uid, ct) is { } other && DocumentAccessPolicy.CanVerifyPhysical(other, facts)) return true;
+        return false;
+    }
+
+    // ---- verify -------------------------------------------------------------------------------------------------
+
+    private static async Task<IResult> VerifyAsync(Guid id, VerifyRequest? req, HttpContext c, BplDocsDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var actor = c.Actor();
+        var facts = await db.LoadFactsAsync(id, ct);
+        if (facts is null || !DocumentAccessPolicy.CanView(actor, facts)) return Problems.DocumentNotFound();
+        if (!DocumentAccessPolicy.CanVerifyPhysical(actor, facts)) return Problems.Forbidden("forbidden");
+        if (req?.Outcome is not { } outcome || !Enum.IsDefined(outcome)) return Problems.Validation(("outcome", "required"));
+
+        var doc = await db.Documents.SingleAsync(d => d.Id == id, ct);
+        var next = PhysicalWorkflow.Next(doc.Status, doc.VerificationState, outcome == VerificationOutcome.Verified ? PhysicalAction.VerifyPass : PhysicalAction.VerifyReturn);
+        if (next.Error is not null) return Problems.Conflict(next.Error, "This document cannot be verified at its current stage.");
+
+        PhysicalSubmission? submission = null;
+        if (doc.Status == DocumentStatus.AwaitingVerification)
+        {
+            submission = await db.PhysicalSubmissions.AsNoTracking().Where(s => s.DocumentId == id).OrderByDescending(s => s.SubmittedAt).ThenByDescending(s => s.Id).FirstOrDefaultAsync(ct);
+            if (submission is null || submission.Id != req.SubmissionId) return Problems.Conflict("stale_submission", "A newer scan exists, or the scan is unknown. Reload.");
+        }
+        else if (req.SubmissionId is not null) return Problems.Conflict("stale_submission", "There is no scan waiting for verification.");
+
+        var expected = await db.ExpectedSignatories.AsNoTracking().Where(s => s.DocumentId == id && s.RemovedAt == null).Select(s => s.Id).ToListAsync(ct);
+        var answers = (req.Signatories ?? []).Select(a => new SignatoryCheck(a.ExpectedSignatoryId, a.Present, a.StatedDate)).ToList();
+        var custodian = req.Custodian?.Trim(); var location = req.Location?.Trim(); var reason = req.Reason?.Trim();
+        if (new[] { custodian, location, reason }.Any(t => t is not null && t.Any(ch => char.IsControl(ch) && ch is not '\n' and not '\r')))
+            return Problems.Invalid("invalid_characters", "Text contains control characters.");
+        var today = DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(TimeSpan.FromHours(7)).DateTime);   // company time zone (ICT)
+        var invalid = VerificationRules.Validate(outcome, req.Checks ?? [], answers, expected, custodian, location, reason, today);
+        if (invalid is not null) return Problems.Invalid(invalid, "The verification is incomplete or invalid.");
+
+        var byUploader = submission?.SubmittedBy == actor.UserId;
+        if (outcome == VerificationOutcome.Verified && byUploader && await OtherCheckerExistsAsync(db, actor.UserId, facts, ct))
+            return Problems.Conflict("second_checker_required", "Another administrator must verify a scan you uploaded.");
+
+        db.Entry(doc).Property(d => d.Version).OriginalValue = req.ExpectedVersion;
+        var row = new PhysicalVerification
+        {
+            Id = Guid.NewGuid(), DocumentId = id, VersionId = submission?.VersionId ?? await db.DocumentVersions.Where(v => v.DocumentId == id).OrderByDescending(v => v.Number).Select(v => v.Id).FirstAsync(ct),
+            SubmissionId = submission?.Id, CheckerId = actor.UserId, CheckedAt = clock.GetUtcNow(), Outcome = outcome,
+            ChecksJson = System.Text.Json.JsonSerializer.Serialize(VerificationRules.CheckKeys.ToDictionary(k => k, k => (req.Checks ?? []).GetValueOrDefault(k)), Json),
+            SignatoriesJson = System.Text.Json.JsonSerializer.Serialize(answers.Select(a => new SignatoryAnswerRequest(a.ExpectedSignatoryId, a.Present, a.StatedDate)), Json),
+            Custodian = string.IsNullOrEmpty(custodian) ? null : custodian, Location = string.IsNullOrEmpty(location) ? null : location,
+            Reason = string.IsNullOrEmpty(reason) ? null : reason, VerifiedByUploader = outcome == VerificationOutcome.Verified && byUploader,
+        };
+        db.PhysicalVerifications.Add(row);
+        doc.Status = next.Status; doc.VerificationState = next.Verification;
+        if (outcome == VerificationOutcome.Verified)
+        {
+            db.CustodyEvents.Add(new CustodyEvent { Id = Guid.NewGuid(), DocumentId = id, Custodian = custodian!, Location = location!, RecordedBy = actor.UserId,
+                RecordedAt = clock.GetUtcNow(), Source = CustodySource.Verification });
+            doc.CurrentCustodian = custodian; doc.CurrentPaperLocation = location;
+        }
+        AuditWriter.Record(db, actor.UserId, outcome == VerificationOutcome.Verified ? "physical.verified" : "physical.returned", id, c.CorrelationId(),
+            new { verificationId = row.Id, submissionId = row.SubmissionId, outcome = outcome.ToString(), reason = row.Reason, custodian = row.Custodian,
+                  location = row.Location, verifiedByUploader = row.VerifiedByUploader, status = next.Status.ToString() },
+            outcome == VerificationOutcome.Verified ? "PhysicalScanVerified" : "PhysicalReturned", row.VersionId);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Problems.Conflict("concurrency", "The document was changed by someone else. Reload and try again."); }
+        return Results.Ok(new { verificationId = row.Id, status = doc.Status, verificationState = doc.VerificationState });
+    }
+
+    // ---- custody ------------------------------------------------------------------------------------------------
+
+    private static async Task<IResult> CustodyAsync(Guid id, CustodyRequest? req, HttpContext c, BplDocsDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var actor = c.Actor();
+        var facts = await db.LoadFactsAsync(id, ct);
+        if (facts is null || !DocumentAccessPolicy.CanView(actor, facts)) return Problems.DocumentNotFound();
+        if (!DocumentAccessPolicy.CanSubmitSignedScan(actor, facts)) return Problems.Forbidden("forbidden");
+        var errors = new List<(string, string)>();
+        var custodian = Text(req?.Custodian, VerificationRules.MaxCustody, true, "custodian", errors);
+        var location = Text(req?.Location, VerificationRules.MaxCustody, true, "location", errors);
+        if (errors.Count > 0) return Problems.Validation(errors.ToArray());
+        var doc = await db.Documents.SingleAsync(d => d.Id == id, ct);
+        if (doc.Status == DocumentStatus.Draft) return Problems.Conflict("invalid_state", "Record custody after the draft is confirmed.");
+        db.CustodyEvents.Add(new CustodyEvent { Id = Guid.NewGuid(), DocumentId = id, Custodian = custodian!, Location = location!, RecordedBy = actor.UserId,
+            RecordedAt = clock.GetUtcNow(), Source = CustodySource.Manual });
+        doc.CurrentCustodian = custodian; doc.CurrentPaperLocation = location;
+        AuditWriter.Record(db, actor.UserId, "physical.custody_recorded", id, c.CorrelationId(), new { custodian, location });
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { custodian, location });
     }
 
     // ---- signed scan ------------------------------------------------------------------------------------------
