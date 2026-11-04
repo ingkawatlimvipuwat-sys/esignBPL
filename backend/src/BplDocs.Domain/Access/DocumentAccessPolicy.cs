@@ -1,3 +1,4 @@
+using BplDocs.Domain.Documents;
 using BplDocs.Domain.Organization;
 
 namespace BplDocs.Domain.Access;
@@ -34,6 +35,21 @@ public static class DocumentAccessPolicy
 
     public static bool CanRequestExclusion(Actor actor, DocumentAccessFacts doc) =>
         CanView(actor, doc) && doc.CreatorId == actor.UserId;
+
+    /// Stage 2: department admins of the document's department and records administrators, who must also be able to view it.
+    /// Verifying is a separate permission from managing access (handoff §2); D-033 exception managers do not verify.
+    public static bool CanSubmitSignedScan(Actor actor, DocumentAccessFacts doc) => IsPaperAdmin(actor, doc);
+
+    public static bool CanVerifyPhysical(Actor actor, DocumentAccessFacts doc) => IsPaperAdmin(actor, doc);
+
+    /// Creator while Draft; paper admins until the signed scan is in (Draft, AwaitingSignatures, ReturnedForCorrection).
+    public static bool CanEditExpectedSignatories(Actor actor, DocumentAccessFacts doc, DocumentStatus status) =>
+        CanView(actor, doc) && (
+            (status == DocumentStatus.Draft && doc.CreatorId == actor.UserId) ||
+            ((status is DocumentStatus.Draft or DocumentStatus.AwaitingSignatures or DocumentStatus.ReturnedForCorrection) && IsPaperAdmin(actor, doc)));
+
+    private static bool IsPaperAdmin(Actor actor, DocumentAccessFacts doc) =>
+        CanView(actor, doc) && (actor.AdminDepartmentIds.Contains(doc.DepartmentId) || actor.Has(Capability.RecordsAdministration));
 
     public static bool CanRegisterIn(Actor actor, Guid departmentId) =>
         actor.IsActive && (actor.MemberDepartmentIds.Contains(departmentId)
