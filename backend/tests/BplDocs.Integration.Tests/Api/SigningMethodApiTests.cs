@@ -13,7 +13,10 @@ public class SigningMethodApiTests(ApiFactory api) : IClassFixture<ApiFactory>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private sealed record TypeRow(Guid Id, string Key);
-    private sealed record Detail(uint ConcurrencyToken, string Status, string SignatureMethod, bool TypeElectronicSigningEligible);
+    private sealed record Detail(uint ConcurrencyToken, string Status, string SignatureMethod, bool TypeElectronicSigningEligible, string VerificationState);
+
+    private async Task AddSignerAsync(Guid id) =>
+        (await PhysicalApiTests.AddSigner(await api.ClientAsAsync("creator"), id, new { externalName = "Somchai P." })).EnsureSuccessStatusCode();
 
     private async Task<Guid> TypeAsync(HttpClient c, string key) =>
         (await c.GetFromJsonAsync<List<TypeRow>>("/api/v1/document-types", Ct))!.Single(t => t.Key == key).Id;
@@ -72,7 +75,7 @@ public class SigningMethodApiTests(ApiFactory api) : IClassFixture<ApiFactory>
 
         (await Confirm(admin, id, "Electronic")).StatusCode.ShouldBe(HttpStatusCode.OK);
         var after = (await admin.GetFromJsonAsync<Detail>($"/api/v1/documents/{id}", Ct))!;
-        after.Status.ShouldBe("Registered");
+        after.Status.ShouldBe("Registered");        // Electronic waits for Stage 3
         after.SignatureMethod.ShouldBe("Electronic");
 
         // The creator (viewer) sees the chosen method in the history, and can filter the register by it.
@@ -89,8 +92,15 @@ public class SigningMethodApiTests(ApiFactory api) : IClassFixture<ApiFactory>
     {
         var id = await DraftAsync("report-monthly");
         var admin = await api.ClientAsAsync("fin-admin");
+        var noSigner = await Confirm(admin, id, "Physical");
+        noSigner.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await FieldError(noSigner, "expectedSignatories")).ShouldBe("required");
+        await AddSignerAsync(id);
         (await Confirm(admin, id, "Physical")).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await admin.GetFromJsonAsync<Detail>($"/api/v1/documents/{id}", Ct))!.SignatureMethod.ShouldBe("Physical");
+        var d = (await admin.GetFromJsonAsync<Detail>($"/api/v1/documents/{id}", Ct))!;
+        d.SignatureMethod.ShouldBe("Physical");
+        d.Status.ShouldBe("AwaitingSignatures");   // Stage 2: released for paper signing
+        d.VerificationState.ShouldBe("None");
     }
 
     [Fact]
@@ -103,6 +113,7 @@ public class SigningMethodApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         electronic.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         (await FieldError(electronic, "signatureMethod")).ShouldBe("not_eligible");
 
+        await AddSignerAsync(id);
         (await Confirm(admin, id, null)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await admin.GetFromJsonAsync<Detail>($"/api/v1/documents/{id}", Ct))!.SignatureMethod.ShouldBe("Physical");
     }
@@ -116,7 +127,10 @@ public class SigningMethodApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         electronic.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         (await FieldError(electronic, "signatureMethod")).ShouldBe("invalid");
         (await Confirm(admin, id, null)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await admin.GetFromJsonAsync<Detail>($"/api/v1/documents/{id}", Ct))!.SignatureMethod.ShouldBe("AlreadySigned");
+        var d = (await admin.GetFromJsonAsync<Detail>($"/api/v1/documents/{id}", Ct))!;
+        d.SignatureMethod.ShouldBe("AlreadySigned");
+        d.Status.ShouldBe("Completed");            // D-037 Q2: filed as imported, not verified
+        d.VerificationState.ShouldBe("NotVerified");
     }
 
     [Fact]

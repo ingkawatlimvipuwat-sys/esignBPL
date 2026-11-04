@@ -56,7 +56,7 @@ public static class DocumentAccessPolicy
                            || actor.AdminDepartmentIds.Contains(departmentId)
                            || actor.Has(Capability.RecordsAdministration));
 
-    private static bool IsExcluded(Actor actor, DocumentAccessFacts doc) =>
+    public static bool IsExcluded(Actor actor, DocumentAccessFacts doc) =>
         doc.ActiveEntries.Any(e => e.Effect == AccessEffect.Exclude && Matches(actor, e));
 
     private static bool Matches(Actor actor, AccessEntryFact e) => e.Kind switch

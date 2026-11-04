@@ -85,7 +85,7 @@ public class AccessExceptionApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         var tech = await api.ClientAsAsync("tech");
         (await tech.GetAsync($"/api/v1/documents/{docId}", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await tech.GetFromJsonAsync<JsonElement>("/api/v1/documents?q=Tech%20self", Ct)).GetProperty("total").GetInt32().ShouldBe(0);
-        (await tech.PostAsJsonAsync($"/api/v1/documents/{docId}/confirm", new { classification = "Confidential", signatureMethod = "Physical", expectedVersion = 0 }, Ct))
+        (await tech.PostAsJsonAsync($"/api/v1/documents/{docId}/confirm", new { classification = "Confidential", signatureMethod = "Electronic", expectedVersion = 0 }, Ct))
             .StatusCode.ShouldBe(HttpStatusCode.NotFound);   // confirming needs view access too
 
         (await Grant(tech, docId, "User", await UserAsync("tech"))).StatusCode.ShouldBe(HttpStatusCode.Created);
@@ -106,7 +106,7 @@ public class AccessExceptionApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         var actions = await vp.GetFromJsonAsync<JsonElement>("/api/v1/my/actions", Ct);
         actions.GetProperty("items").EnumerateArray().ShouldContain(a => a.GetProperty("kind").GetString() == "confirm_registration" && a.GetProperty("documentId").GetGuid() == docId);
         var detail = (await vp.GetFromJsonAsync<Detail>($"/api/v1/documents/{docId}", Ct))!;
-        var ok = await vp.PostAsJsonAsync($"/api/v1/documents/{docId}/confirm", new { classification = "Confidential", signatureMethod = "Physical", expectedVersion = detail.ConcurrencyToken }, Ct);
+        var ok = await vp.PostAsJsonAsync($"/api/v1/documents/{docId}/confirm", new { classification = "Confidential", signatureMethod = "Electronic", expectedVersion = detail.ConcurrencyToken }, Ct);
         ok.StatusCode.ShouldBe(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync(Ct));
 
         var creator = await api.ClientAsAsync("legal-employee");
@@ -124,7 +124,7 @@ public class AccessExceptionApiTests(ApiFactory api) : IClassFixture<ApiFactory>
             .StatusCode.ShouldBe(HttpStatusCode.Created);
         var vpX = await api.ClientAsAsync("vp-excluded");
         (await Grant(vpX, docId, "User", await UserAsync("employee"))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await vpX.PostAsJsonAsync($"/api/v1/documents/{docId}/confirm", new { classification = "Confidential", signatureMethod = "Physical", expectedVersion = 0 }, Ct))
+        (await vpX.PostAsJsonAsync($"/api/v1/documents/{docId}/confirm", new { classification = "Confidential", signatureMethod = "Electronic", expectedVersion = 0 }, Ct))
             .StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 

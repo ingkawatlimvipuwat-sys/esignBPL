@@ -45,7 +45,7 @@ test('register, confirm, exclude a VP, share with an employee, download', async 
   // 2. Department administrator confirms the draft, then excludes vp-excluded in the Access tab.
   await loginAs(page, 'fin-admin')
   await page.goto(docUrl)
-  await page.getByRole('radio', { name: 'Physical' }).check()   // D-034: internal memos may be e-signed, so a method must be ticked
+  await page.getByRole('radio', { name: 'Electronic' }).check()   // D-034: internal memos may be e-signed, so a method must be ticked
   await page.getByRole('button', { name: 'Confirm and register' }).click()
   await expect(page.getByRole('heading', { name: 'Confirm this draft' })).toHaveCount(0)
 

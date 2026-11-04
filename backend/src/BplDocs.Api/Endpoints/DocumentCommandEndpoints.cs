@@ -126,6 +126,16 @@ public static class DocumentCommandEndpoints
         var type = await db.DocumentTypes.AsNoTracking().SingleAsync(t => t.Id == doc.TypeId, ct);
         var (method, methodError) = ChooseSignatureMethod(doc.SignatureMethod, type.ElectronicSigningEligible, req.SignatureMethod);
         if (methodError is not null) return Problems.Validation(("signatureMethod", methodError));
+        // Stage 2: a paper document needs at least one expected signer before it is released for signing.
+        if (method == SignatureMethod.Physical && !await db.ExpectedSignatories.AnyAsync(s => s.DocumentId == id && s.RemovedAt == null, ct))
+            return Problems.Validation(("expectedSignatories", "required"));
+        var next = method switch
+        {
+            SignatureMethod.Physical => PhysicalWorkflow.Next(doc.Status, doc.VerificationState, PhysicalAction.ConfirmPhysical),
+            SignatureMethod.AlreadySigned => PhysicalWorkflow.Next(doc.Status, doc.VerificationState, PhysicalAction.ConfirmImported),
+            _ => new PhysicalState(DocumentStatus.Registered, doc.VerificationState, null),   // Electronic: waits for Stage 3
+        };
+        if (next.Error is not null) return Problems.Conflict(next.Error, "This document cannot be confirmed in its current state.");
         Guid? newOwner = null;
         if (req.OwnerId is { } ownerId)
         {
@@ -137,14 +147,15 @@ public static class DocumentCommandEndpoints
         db.Entry(doc).Property(d => d.Version).OriginalValue = req.ExpectedVersion;
         var before = new { classification = doc.Classification.ToString(), ownerId = doc.OwnerId };
         var ownerChanged = newOwner is { } no && no != doc.OwnerId;
-        doc.Status = DocumentStatus.Registered;
+        doc.Status = next.Status;
+        doc.VerificationState = next.Verification;
         doc.Classification = classification;
         doc.SignatureMethod = method;
         if (newOwner is { } o) doc.OwnerId = o;
         AuditWriter.Record(db, actor.UserId, "document.confirmed", id, c.CorrelationId(),
             ownerChanged
-                ? new { reference = doc.Reference, status = "Registered", from = before.classification, to = classification.ToString(), signatureMethod = method.ToString(), ownerFrom = (Guid?)before.ownerId, ownerTo = newOwner }
-                : new { reference = doc.Reference, status = "Registered", from = before.classification, to = classification.ToString(), signatureMethod = method.ToString(), ownerFrom = (Guid?)null, ownerTo = (Guid?)null },
+                ? new { reference = doc.Reference, status = next.Status.ToString(), from = before.classification, to = classification.ToString(), signatureMethod = method.ToString(), verificationState = next.Verification.ToString(), ownerFrom = (Guid?)before.ownerId, ownerTo = newOwner }
+                : new { reference = doc.Reference, status = next.Status.ToString(), from = before.classification, to = classification.ToString(), signatureMethod = method.ToString(), verificationState = next.Verification.ToString(), ownerFrom = (Guid?)null, ownerTo = (Guid?)null },
             "DocumentRegistrationConfirmed");
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Problems.Conflict("concurrency", "The document was changed by someone else. Reload and try again."); }

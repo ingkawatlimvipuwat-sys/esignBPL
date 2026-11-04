@@ -38,7 +38,8 @@ public sealed record DocumentDetail(
     Guid TypeId, string TypeNameEn, string TypeNameTh, DocumentStatus Status, Classification Classification,
     SignatureMethod SignatureMethod, Provenance Provenance, DateOnly? DocumentDate, DateOnly? DueDate, DateTimeOffset CreatedAt,
     Guid CreatorId, string CreatorDisplayName, Guid OwnerId, string OwnerDisplayName, List<string> Tags,
-    uint ConcurrencyToken, List<VersionDto> Versions, PermissionHints Permissions, bool TypeElectronicSigningEligible);
+    uint ConcurrencyToken, List<VersionDto> Versions, PermissionHints Permissions, bool TypeElectronicSigningEligible,
+    VerificationState VerificationState, string? CurrentCustodian, string? CurrentPaperLocation);
 
 public sealed record ActivityItem(DateTimeOffset OccurredAt, string? ActorDisplayName, string EventType, JsonElement Summary);
 

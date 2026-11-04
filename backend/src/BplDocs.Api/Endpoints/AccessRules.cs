@@ -86,6 +86,9 @@ internal static class AccessRules
         {
             if (principal.HoldsViewAllNoExclusions) return Fail(Problems.Conflict("md_cannot_be_excluded", "A principal with unrestricted view cannot be excluded."));
             if (principal.GroupHasViewAllMember) warnings.Add("md_members_unaffected");
+            // Stage 2: the paper may already be with them; the admin should fix the signer list.
+            if (kind == PrincipalKind.User && await db.ExpectedSignatories.AnyAsync(s => s.DocumentId == documentId && s.UserId == principalId && s.RemovedAt == null, ct))
+                warnings.Add("expected_signatory");
         }
         if (await ActiveEntryExistsAsync(db, documentId, kind, principalId, effect, ct)) return Fail(Problems.Conflict("duplicate", "An identical active entry already exists."));
         if (effect == AccessEffect.Grant && await ActiveEntryExistsAsync(db, documentId, kind, principalId, AccessEffect.Exclude, ct))
