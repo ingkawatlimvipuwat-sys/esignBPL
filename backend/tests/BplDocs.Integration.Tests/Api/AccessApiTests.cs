@@ -289,19 +289,21 @@ public class AccessApiTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task Viewers_who_cannot_manage_see_policy_and_grants_but_only_a_count_of_exclusions()
+    public async Task Viewers_who_cannot_manage_see_policy_grants_and_the_exclusion_list()
     {
         var docId = await NewDocAsync("acc-10");
         var admin = await api.ClientAsAsync("fin-admin");
         (await PostAccess(admin, docId, "User", await UserIdAsync(admin, "vp-excluded"), "Exclude", "secret reason")).EnsureSuccessStatusCode();
         var creator = await api.ClientAsAsync("creator");
         var body = await creator.GetStringAsync($"/api/v1/documents/{docId}/access", Ct);
-        body.ShouldNotContain("Kanya"); body.ShouldNotContain("secret reason");
         using var d = JsonDocument.Parse(body);
         d.RootElement.GetProperty("canManage").GetBoolean().ShouldBeFalse();
         d.RootElement.GetProperty("exclusionCount").GetInt32().ShouldBe(1);
-        d.RootElement.GetProperty("exclusions").GetArrayLength().ShouldBe(0);
+        d.RootElement.GetProperty("exclusions")[0].GetProperty("displayName").GetString().ShouldBe("Kanya R. (VP)");
+        body.ShouldContain("secret reason");
         d.RootElement.GetProperty("policy").EnumerateArray().Select(p => p.GetProperty("kind").GetString()).ShouldBe(["md", "vp", "deptAdmins", "creator", "signatories"]);
+        // the excluded person still cannot open the access panel at all
+        (await (await api.ClientAsAsync("vp-excluded")).GetAsync($"/api/v1/documents/{docId}/access", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
         using var m = JsonDocument.Parse(await admin.GetStringAsync($"/api/v1/documents/{docId}/access", Ct));
         m.RootElement.GetProperty("exclusions")[0].GetProperty("displayName").GetString().ShouldBe("Kanya R. (VP)");

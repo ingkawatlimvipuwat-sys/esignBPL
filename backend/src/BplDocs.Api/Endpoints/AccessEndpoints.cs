@@ -55,7 +55,7 @@ public static class AccessEndpoints
         var exclusions = entries.Where(e => e.Effect == AccessEffect.Exclude).ToList();
         var body = new AccessOverview(await PolicyAsync(db, facts, ct),
             entries.Where(e => e.Effect == AccessEffect.Grant).Select(Dto).ToList(),
-            canManage ? exclusions.Select(Dto).ToList() : [], exclusions.Count, canManage);
+            exclusions.Select(Dto).ToList(), exclusions.Count, canManage); // D-022: every viewer sees the exclusion list (cross-checking)
         return Results.Ok(body);
     }
 

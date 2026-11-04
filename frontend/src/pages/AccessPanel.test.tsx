@@ -48,7 +48,7 @@ beforeEach(async () => {
       posted.push(JSON.parse(init.body as string))
       return json({ type: 'md_cannot_be_excluded', title: 'x' }, 409)
     }
-    if (u.pathname.endsWith('/access')) return json(permissionsNonManager ? { ...managerView, canManage: false, exclusionCount: nonManagerExcluded } : managerView)
+    if (u.pathname.endsWith('/access')) return json(permissionsNonManager ? { ...managerView, canManage: false, exclusionCount: nonManagerExcluded, exclusions: nonManagerExcluded ? [{ id: 'x1', principalKind: 'User', principalId: 'u9', displayName: 'Kanya R. (VP)', reason: 'Synthetic reason', createdBy: 'u1', createdByDisplayName: 'Nok T.', createdAt: '2026-11-02T09:20:03Z' }] : [] } : managerView)
     if (u.pathname.endsWith('/exclusion-requests')) return json([])
     return json({})
   }))
@@ -82,10 +82,11 @@ describe('AccessPanel (manager)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
-  it('shows only the number of excluded people to a non-manager', async () => {
-    permissionsNonManager = true; nonManagerExcluded = 3
+  it('shows the exclusion list to a non-manager without remove controls', async () => {
+    permissionsNonManager = true; nonManagerExcluded = 1
     mount({ canManageAccess: false, canAddVersion: false, canConfirm: false, canRequestExclusion: false })
-    expect(await screen.findByText('3 people excluded')).toBeInTheDocument()
+    expect(await screen.findByText(/Kanya R\./)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /remove/i })).toBeNull()
     expect(screen.queryByRole('button', { name: /preview effective/i })).toBeNull()
   })
 })

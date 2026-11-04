@@ -142,7 +142,7 @@ Endpoints: `AccessEndpoints.cs`, gate `AccessRules.RequireManageAsync` (`AccessR
 | Group-granted user, group-excluded member | N | policy only |
 | Unrelated employee | N, neutral 404 | `ACC.Viewers_who_cannot_manage_see_policy_and_grants_but_only_a_count_of_exclusions` (employee gets 404 on `/access`); `ACC.Bad_enums_and_unauthorised_callers` |
 
-Reading `/access`: viewers see the policy summary and active grants, only managers see the exclusion list (D-022): `ACC.Viewers_who_cannot_manage_see_policy_and_grants_but_only_a_count_of_exclusions`. MD and role-with-MD guards: `ACC.Md_user_and_md_role_cannot_be_excluded`, `ACC.Excluding_a_role_without_md_capability_that_an_md_holds_warns` (D-023). Duplicate and conflicting entries: `ACC.Duplicate_entry_and_grant_while_excluded_are_conflicts_and_revoke_twice_is_404`, `ACC.Concurrent_identical_grants_yield_exactly_one_active_entry`.
+Reading `/access`: every viewer sees the policy summary, active grants and the exclusion list (D-022, confirmed 2026-11-04 for cross-checking); the excluded person gets 404. Test: `ACC.Viewers_who_cannot_manage_see_policy_grants_and_the_exclusion_list`. Pending exclusion requests remain manager-only (D-023).
 
 ## Request exclusion
 
