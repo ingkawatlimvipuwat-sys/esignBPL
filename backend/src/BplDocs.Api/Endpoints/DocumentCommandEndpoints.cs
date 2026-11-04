@@ -59,6 +59,8 @@ public static class DocumentCommandEndpoints
         if (req.SignatureMethod is not { } sig) errors.Add(("signatureMethod", "required"));
         else if (!Enum.IsDefined(sig)) errors.Add(("signatureMethod", "invalid"));
         if (req.Provenance is { } prov && !Enum.IsDefined(prov)) errors.Add(("provenance", "invalid"));
+        if (req.SignatureMethod == SignatureMethod.Electronic && await db.DocumentTypes.AnyAsync(t => t.Id == req.TypeId && !t.ElectronicSigningEligible, ct))
+            errors.Add(("signatureMethod", "not_eligible"));   // D-034
         // Never silently unknown: a missing date must be declared unknown explicitly, and a given date cannot also be unknown.
         if (req.DocumentDate is null && !req.DocumentDateUnknown) errors.Add(("documentDate", "required_or_unknown"));
         if (req.DocumentDate is not null && req.DocumentDateUnknown) errors.Add(("documentDateUnknown", "conflicts_with_date"));
@@ -121,6 +123,9 @@ public static class DocumentCommandEndpoints
         var doc = await db.Documents.SingleOrDefaultAsync(d => d.Id == id, ct);
         if (doc is null) return Problems.DocumentNotFound();
         if (doc.Status != DocumentStatus.Draft) return Problems.Conflict("not_draft", "Only a draft registration can be confirmed.");
+        var type = await db.DocumentTypes.AsNoTracking().SingleAsync(t => t.Id == doc.TypeId, ct);
+        var (method, methodError) = ChooseSignatureMethod(doc.SignatureMethod, type.ElectronicSigningEligible, req.SignatureMethod);
+        if (methodError is not null) return Problems.Validation(("signatureMethod", methodError));
         Guid? newOwner = null;
         if (req.OwnerId is { } ownerId)
         {
@@ -134,15 +139,38 @@ public static class DocumentCommandEndpoints
         var ownerChanged = newOwner is { } no && no != doc.OwnerId;
         doc.Status = DocumentStatus.Registered;
         doc.Classification = classification;
+        doc.SignatureMethod = method;
         if (newOwner is { } o) doc.OwnerId = o;
         AuditWriter.Record(db, actor.UserId, "document.confirmed", id, c.CorrelationId(),
             ownerChanged
-                ? new { reference = doc.Reference, status = "Registered", from = before.classification, to = classification.ToString(), ownerFrom = (Guid?)before.ownerId, ownerTo = newOwner }
-                : new { reference = doc.Reference, status = "Registered", from = before.classification, to = classification.ToString(), ownerFrom = (Guid?)null, ownerTo = (Guid?)null },
+                ? new { reference = doc.Reference, status = "Registered", from = before.classification, to = classification.ToString(), signatureMethod = method.ToString(), ownerFrom = (Guid?)before.ownerId, ownerTo = newOwner }
+                : new { reference = doc.Reference, status = "Registered", from = before.classification, to = classification.ToString(), signatureMethod = method.ToString(), ownerFrom = (Guid?)null, ownerTo = (Guid?)null },
             "DocumentRegistrationConfirmed");
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Problems.Conflict("concurrency", "The document was changed by someone else. Reload and try again."); }
         return Results.Ok(new ConfirmedDocument(doc.Id, doc.Status, doc.Version));
+    }
+
+    /// D-034: the signing method fixed at confirmation. An imported already-signed record keeps AlreadySigned; a type that allows
+    /// e-signing needs an explicit Electronic or Physical choice; a physical-only type is Physical (Electronic is refused).
+    internal static (SignatureMethod Method, string? Error) ChooseSignatureMethod(SignatureMethod current, bool typeEligible, SignatureMethod? requested)
+    {
+        if (requested is { } r && !Enum.IsDefined(r)) return (current, "invalid");
+        if (current == SignatureMethod.AlreadySigned)
+            return requested is null or SignatureMethod.AlreadySigned ? (SignatureMethod.AlreadySigned, null) : (current, "invalid");
+        if (typeEligible)
+            return requested switch
+            {
+                null => (current, "required"),
+                SignatureMethod.Electronic or SignatureMethod.Physical => (requested.Value, null),
+                _ => (current, "invalid"),
+            };
+        return requested switch
+        {
+            null or SignatureMethod.Physical => (SignatureMethod.Physical, null),
+            SignatureMethod.Electronic => (current, "not_eligible"),
+            _ => (current, "invalid"),
+        };
     }
 
     // ---- helpers -----------------------------------------------------------------------------------------------

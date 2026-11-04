@@ -34,7 +34,7 @@ test('register, confirm, exclude a VP, share with an employee, download', async 
   await page.goto('/register/new')
   await page.setInputFiles('input[type=file]', { name: 'synthetic.pdf', mimeType: 'application/pdf', buffer: uniquePdf() })
   await page.getByLabel('Title', { exact: true }).fill(title)
-  await page.getByLabel('Document type').selectOption({ index: 1 })
+  await page.getByLabel('Document type').selectOption({ label: 'Internal memo' })
   await page.getByLabel('Document date', { exact: true }).fill('2026-10-31')
   await page.locator('#rd-class-GeneralInternal').check()
   await page.getByRole('button', { name: 'Submit for confirmation' }).click()
@@ -45,6 +45,7 @@ test('register, confirm, exclude a VP, share with an employee, download', async 
   // 2. Department administrator confirms the draft, then excludes vp-excluded in the Access tab.
   await loginAs(page, 'fin-admin')
   await page.goto(docUrl)
+  await page.getByRole('radio', { name: 'Physical' }).check()   // D-034: internal memos may be e-signed, so a method must be ticked
   await page.getByRole('button', { name: 'Confirm and register' }).click()
   await expect(page.getByRole('heading', { name: 'Confirm this draft' })).toHaveCount(0)
 

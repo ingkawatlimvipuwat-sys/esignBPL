@@ -62,6 +62,7 @@ function activityDetail(a: ActivityItem, t: (k: string, o?: Record<string, unkno
   const parts: string[] = []
   if (typeof s.version === 'number' || typeof s.version === 'string') parts.push(t('detail.activityVersion', { n: String(s.version) }))
   if (typeof s.classification === 'string' && s.classification) parts.push(t(`classification.${s.classification}`, { defaultValue: String(s.classification) }))
+  if (typeof s.signatureMethod === 'string' && s.signatureMethod) parts.push(t(`method.${s.signatureMethod}`, { defaultValue: String(s.signatureMethod) }))
   return parts.length ? parts.join(' · ') : null
 }
 
@@ -168,9 +169,18 @@ function ConfirmPanel({ d }: { d: DocumentDetail }) {
   const [classification, setClassification] = useState<Classification>(d.classification)
   const [owner, setOwner] = useState<Principal | null>(null)
   const [changingOwner, setChangingOwner] = useState(false)
+  // D-034: an explicit Electronic/Physical choice when the type allows both; physical-only types and imported records have none.
+  const alreadySigned = d.signatureMethod === 'AlreadySigned'
+  const choose = !alreadySigned && d.typeElectronicSigningEligible
+  const [method, setMethod] = useState<'Electronic' | 'Physical' | null>(null)
+  const [methodMissing, setMethodMissing] = useState(false)
   function submit(e: FormEvent) {
     e.preventDefault()
-    confirm.mutate({ classification, ownerId: owner && owner.id !== d.ownerId ? owner.id : undefined, expectedVersion: d.concurrencyToken })
+    if (choose && !method) { setMethodMissing(true); return }
+    confirm.mutate({
+      classification, ownerId: owner && owner.id !== d.ownerId ? owner.id : undefined, expectedVersion: d.concurrencyToken,
+      ...(choose && method ? { signatureMethod: method } : {}),
+    })
   }
   const err = confirm.error instanceof ApiError ? errorMessage(t, confirm.error, 'detail.confirmErrors') : confirm.isError ? t('common.error') : null
   const stale = confirm.error instanceof ApiError && confirm.error.type === 'concurrency'
@@ -185,6 +195,25 @@ function ConfirmPanel({ d }: { d: DocumentDetail }) {
         </select>
         <span className="muted">{t('detail.classificationNote')}</span>
       </div>
+      {choose ? (
+        <fieldset className="radios" aria-describedby={['confirm-method-note', methodMissing ? 'confirm-method-err' : ''].filter(Boolean).join(' ')}>
+          <legend>{t('detail.method')}</legend>
+          {(['Electronic', 'Physical'] as const).map((m) => (
+            <label key={m} className="check">
+              <input type="radio" name="confirm-method" value={m} checked={method === m} aria-invalid={methodMissing ? true : undefined}
+                onChange={() => { setMethod(m); setMethodMissing(false) }} />
+              <span>{t(`method.${m}`)}</span>
+            </label>
+          ))}
+          <p id="confirm-method-note" className="muted">{t('detail.methodNote')}</p>
+          {methodMissing && <span id="confirm-method-err" className="field-error">{t('detail.methodRequired')}</span>}
+        </fieldset>
+      ) : (
+        <div className="field">
+          <span className="field-label">{t('detail.method')}</span>
+          <span>{alreadySigned ? t('detail.methodAlreadySigned') : t('detail.methodPhysicalOnly')}</span>
+        </div>
+      )}
       {changingOwner
         ? <PrincipalPicker label={t('detail.owner')} kinds={['User']} value={owner} onChange={setOwner} />
         : (

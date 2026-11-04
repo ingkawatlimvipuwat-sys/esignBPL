@@ -8,7 +8,9 @@ public sealed record RegisterDocumentRequest(
     string? Title, string? Description, Guid DepartmentId, Guid TypeId, DateOnly? DocumentDate, bool DocumentDateUnknown,
     DateOnly? DueDate, Classification? Classification, SignatureMethod? SignatureMethod, Provenance? Provenance, List<string>? Tags);
 
-public sealed record ConfirmRequest(Classification? Classification, Guid? OwnerId, uint ExpectedVersion);
+/// SignatureMethod (D-034): required (Electronic or Physical) when the type allows e-signing; optional (Physical) for a physical-only
+/// type; optional (AlreadySigned) for an imported already-signed record.
+public sealed record ConfirmRequest(Classification? Classification, Guid? OwnerId, uint ExpectedVersion, SignatureMethod? SignatureMethod = null);
 
 public sealed record CreatedDocument(Guid Id, string Reference);
 public sealed record CreatedVersion(Guid VersionId, int Number);
@@ -36,7 +38,7 @@ public sealed record DocumentDetail(
     Guid TypeId, string TypeNameEn, string TypeNameTh, DocumentStatus Status, Classification Classification,
     SignatureMethod SignatureMethod, Provenance Provenance, DateOnly? DocumentDate, DateOnly? DueDate, DateTimeOffset CreatedAt,
     Guid CreatorId, string CreatorDisplayName, Guid OwnerId, string OwnerDisplayName, List<string> Tags,
-    uint ConcurrencyToken, List<VersionDto> Versions, PermissionHints Permissions);
+    uint ConcurrencyToken, List<VersionDto> Versions, PermissionHints Permissions, bool TypeElectronicSigningEligible);
 
 public sealed record ActivityItem(DateTimeOffset OccurredAt, string? ActorDisplayName, string EventType, JsonElement Summary);
 

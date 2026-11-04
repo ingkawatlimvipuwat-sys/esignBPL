@@ -19,7 +19,7 @@ public static class DocumentQueryEndpoints
     public const int MaxQueryLength = 200, MaxPageSize = 100, MaxPage = 10_000, ActionCandidateLimit = 200, ExcerptContext = 60, ActivityLimit = 500;
     private static readonly string[] Sorts = ["documentDate_desc", "documentDate_asc", "createdAt_desc", "reference_asc"];
     // Summary keys that may be shown to any viewer of the document. Access/exclusion events are shown (in full) only to managers.
-    private static readonly HashSet<string> SummaryAllowList = ["reference", "version", "sha256", "bytes", "provenance", "classification", "status", "from", "to"];
+    private static readonly HashSet<string> SummaryAllowList = ["reference", "version", "sha256", "bytes", "provenance", "classification", "status", "from", "to", "signatureMethod"];
 
     public static void MapDocumentQueryEndpoints(this RouteGroupBuilder g)
     {
@@ -191,7 +191,7 @@ public static class DocumentQueryEndpoints
             DocumentAccessPolicy.CanRequestExclusion(actor, facts));
         return Results.Ok(new DocumentDetail(d.Id, d.Reference, d.Title, d.Description, d.DepartmentId, dept.NameEn, dept.NameTh,
             d.TypeId, type.NameEn, type.NameTh, d.Status, d.Classification, d.SignatureMethod, d.Provenance, d.DocumentDate, d.DueDate,
-            d.CreatedAt, d.CreatorId, Name(d.CreatorId), d.OwnerId, Name(d.OwnerId), d.Tags, d.Version, versions, hints));
+            d.CreatedAt, d.CreatorId, Name(d.CreatorId), d.OwnerId, Name(d.OwnerId), d.Tags, d.Version, versions, hints, type.ElectronicSigningEligible));
     }
 
     // ---- activity ----------------------------------------------------------------------------------------------

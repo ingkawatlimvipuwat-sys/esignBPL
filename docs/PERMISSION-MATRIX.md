@@ -192,7 +192,7 @@ New versions never overwrite earlier ones: `UploadServiceTests.Adding_a_version_
 
 ## Confirm draft registration
 
-Endpoint: `POST /api/v1/documents/{id}/confirm`, `DocumentCommandEndpoints.cs:116-117`. Order: `CanView` (else neutral 404), then `CanConfirmRegistration` (= `CanManageAccess`, else 403), then status must be Draft (409 otherwise) and the concurrency token must match (409).
+Endpoint: `POST /api/v1/documents/{id}/confirm`, `DocumentCommandEndpoints.cs:116-117`. Order: `CanView` (else neutral 404), then `CanConfirmRegistration` (= `CanManageAccess`, else 403), then status must be Draft (409 otherwise) and the concurrency token must match (409). After the draft check the signing method is validated against the document type (D-034, `SigningMethodApiTests`).
 
 | Actor | Result | Proof |
 |---|---|---|

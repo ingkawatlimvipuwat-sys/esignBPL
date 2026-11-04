@@ -12,7 +12,7 @@ const detail = (over: Partial<DocumentDetail> = {}): DocumentDetail => ({
   id: 'd1', reference: 'DOC-2026-000001', title: 'Travel policy', description: null, departmentId: 'dp', departmentNameEn: 'Finance', departmentNameTh: 'การเงิน',
   typeId: 't', typeNameEn: 'Memo', typeNameTh: 'บันทึก', status: 'Draft', classification: 'DepartmentRestricted', signatureMethod: 'None', provenance: 'Registered',
   documentDate: null, dueDate: null, createdAt: '2026-11-03T07:32:08Z', creatorId: 'c', creatorDisplayName: 'Pim S.', ownerId: 'o', ownerDisplayName: 'Nok T.', tags: [],
-  concurrencyToken: 7, permissions: { canManageAccess: true, canAddVersion: true, canConfirm: true, canRequestExclusion: false },
+  concurrencyToken: 7, typeElectronicSigningEligible: true, permissions: { canManageAccess: true, canAddVersion: true, canConfirm: true, canRequestExclusion: false },
   versions: [{ id: 'v1', number: 1, createdAt: '2026-11-03T07:32:08Z', createdByDisplayName: 'Pim S.', manifestSha256: 'a'.repeat(64),
     files: [{ id: 'f1', originalFilename: 'memo.pdf', sizeBytes: 20480, sha256: 'b'.repeat(64), pageCount: 2, hasExtractableText: true }] }],
   ...over,
@@ -77,8 +77,42 @@ describe('DocumentDetailPage', () => {
     mount()
     const user = userEvent.setup()
     await user.selectOptions(await screen.findByLabelText('Classification'), 'Confidential')
+    await user.click(screen.getByRole('radio', { name: /^Physical/ }))
     await user.click(screen.getByRole('button', { name: /confirm and register/i }))
     expect(await screen.findByText(/changed by someone else/i)).toBeInTheDocument()
-    expect(confirmBodies[0]).toEqual({ classification: 'Confidential', expectedVersion: 7 })
+    expect(confirmBodies[0]).toEqual({ classification: 'Confidential', signatureMethod: 'Physical', expectedVersion: 7 })
+  })
+
+  it('requires an explicit Electronic or Physical choice when the type allows e-signing (D-034)', async () => {
+    mount()
+    const user = userEvent.setup()
+    const electronic = await screen.findByRole('radio', { name: /^Electronic/ })
+    expect(electronic).not.toBeChecked()
+    expect(screen.getByRole('radio', { name: /^Physical/ })).not.toBeChecked()
+    await user.click(screen.getByRole('button', { name: /confirm and register/i }))
+    expect(await screen.findByText('Choose Electronic or Physical.')).toBeInTheDocument()
+    expect(confirmBodies).toHaveLength(0)
+    await user.click(electronic)
+    await user.click(screen.getByRole('button', { name: /confirm and register/i }))
+    await vi.waitFor(() => expect(confirmBodies).toHaveLength(1))
+    expect(confirmBodies[0]).toMatchObject({ signatureMethod: 'Electronic' })
+  })
+
+  it('shows no choice for a physical-only type and sends no method', async () => {
+    doc = () => json(detail({ typeElectronicSigningEligible: false }))
+    mount()
+    const user = userEvent.setup()
+    expect(await screen.findByText(/This document type is signed on paper/)).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: /^Electronic/ })).toBeNull()
+    await user.click(screen.getByRole('button', { name: /confirm and register/i }))
+    await vi.waitFor(() => expect(confirmBodies).toHaveLength(1))
+    expect(confirmBodies[0]).not.toHaveProperty('signatureMethod')
+  })
+
+  it('keeps an imported already-signed record without a choice', async () => {
+    doc = () => json(detail({ signatureMethod: 'AlreadySigned', provenance: 'Imported' }))
+    mount()
+    expect(await screen.findByText(/Already signed on paper before import/)).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: /^Electronic/ })).toBeNull()
   })
 })

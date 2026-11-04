@@ -192,6 +192,8 @@ public sealed class UploadService(BplDocsDbContext ctx, IFileStore store, IMalwa
         if (filename is null) return (cmd, "filename");
         if (!await ctx.Departments.AnyAsync(x => x.Id == cmd.DepartmentId && x.IsActive, ct)) return (cmd, "department_id");
         if (!await ctx.DocumentTypes.AnyAsync(x => x.Id == cmd.TypeId && x.IsActive, ct)) return (cmd, "type_id");
+        if (cmd.SignatureMethod == SignatureMethod.Electronic && !await ctx.DocumentTypes.AnyAsync(x => x.Id == cmd.TypeId && x.ElectronicSigningEligible, ct))
+            return (cmd, "signature_method");   // D-034; the API reports this earlier as not_eligible
         return (cmd with { Title = title, Tags = tags, OriginalFilename = filename }, null);
     }
 

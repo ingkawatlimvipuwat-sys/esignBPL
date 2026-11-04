@@ -52,6 +52,8 @@ export interface DocumentDetail {
   documentDate: string | null; dueDate: string | null; createdAt: string
   creatorId: string; creatorDisplayName: string; ownerId: string; ownerDisplayName: string
   tags: string[]; concurrencyToken: number; versions: VersionDto[]; permissions: PermissionHints
+  /** D-034: the type allows the Electronic choice at confirmation. */
+  typeElectronicSigningEligible: boolean
 }
 
 export interface ActivityItem { occurredAt: string; actorDisplayName: string | null; eventType: string; summary: Record<string, unknown> }
@@ -101,7 +103,7 @@ export interface CreatedDocument { id: string; reference: string }
 export interface ConfirmedDocument { id: string; status: DocumentStatus; concurrencyToken: number }
 export interface CreatedVersion { versionId: string; number: number }
 export interface Decided { id: string; status: ExclusionRequestStatus; entryId: string | null }
-export interface ConfirmRequest { classification?: Classification; ownerId?: string; expectedVersion: number }
+export interface ConfirmRequest { classification?: Classification; ownerId?: string; expectedVersion: number; signatureMethod?: 'Electronic' | 'Physical' }
 
 export interface DevUser { id: string; key: string; displayName: string; roleSummary: string }
 

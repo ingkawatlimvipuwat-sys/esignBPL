@@ -416,7 +416,7 @@
       "status413": "The file is too large."
     },
     "confirmTitle": "Confirm this draft",
-    "confirmHelp": "Check the classification label and the owner, then confirm to register the document.",
+    "confirmHelp": "Check the classification label, the signing method and the owner, then confirm to register the document.",
     "changeOwner": "Change",
     "confirmSubmit": "Confirm and register",
     "reload": "Reload",
@@ -425,7 +425,11 @@
       "not_draft": "This document is no longer a draft.",
       "forbidden": "You cannot confirm this document.",
       "status422": "Check the values and try again."
-    }
+    },
+    "methodNote": "Records how this document will be signed. Electronic signing itself arrives in a later release.",
+    "methodRequired": "Choose Electronic or Physical.",
+    "methodPhysicalOnly": "Physical — This document type is signed on paper only.",
+    "methodAlreadySigned": "Already signed on paper before import."
   },
   "activity": {
     "document.registered": "Registered as draft",
