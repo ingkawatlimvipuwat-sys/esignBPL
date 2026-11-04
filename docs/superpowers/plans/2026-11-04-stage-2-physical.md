@@ -2,7 +2,7 @@
 
 > **For agentic workers:** build inline, task by task, test first (write the test, see it fail, implement, see it pass), commit per task, push every 2–3 tasks. Do not spawn subagents unless the product owner asks (docs/HANDOFF.md). Steps use checkbox (`- [ ]`) syntax.
 
-**Status:** draft for product-owner review (2026-11-04). Nothing here is built yet. Four owner questions are marked **[Q1]–[Q4]**; the plan states the default it will use if the owner has no preference.
+**Status:** reviewed by the product owner 2026-11-04; owner questions **[Q1]–[Q4]** answered — the stated default was chosen for all four (D-037). Nothing here is built yet.
 
 **Goal:** a paper-signed document can be followed from draft to a verified, complete record in the system: the department admin lists who must sign, prints a cover sheet with a reference QR code, uploads the signed scan, checks it against a written checklist, and either marks it verified or returns it for correction. Old paper documents can be imported with honest "unknown" values. Everyone sees their pending work in My actions / My requests.
 
@@ -28,7 +28,7 @@
 6. **Old documents (import):** an already-signed historical document is uploaded with its known facts; unknown signers or dates stay marked *unknown* — the system never fills in the upload date as a signing date.
 7. **Work lists:** My actions gains **To verify** and **Returned for correction**; admins also see **Waiting for signatures**. My requests shows creators where each of their paper documents stands.
 
-## Owner questions (answer before the marked task; defaults in brackets)
+## Owner questions (answered 2026-11-04: the default in brackets was chosen for each, D-037)
 
 - **[Q1] Same person upload + verify?** May the admin who uploaded a signed scan also verify it, or must a second person verify? [Default: a second person must verify when the department has another eligible checker; if the uploader is the only eligible checker, they may verify and the record is flagged "verified by uploader". Before Task 6.]
 - **[Q2] Old imported documents:** must they also pass the verification checklist, or are they filed as "Imported — not verified"? [Default: filed as *Imported — not verified*; an admin may run the checklist later to mark them verified. Before Task 9.]
