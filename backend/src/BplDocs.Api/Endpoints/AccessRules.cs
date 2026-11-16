@@ -73,7 +73,7 @@ internal static class AccessRules
     /// Validates and adds one entry plus its audit/outbox rows to the unit of work (caller saves). `field` names the principal
     /// field in 422 errors. Order: reason, principal exists, MD protection, duplicate, grant-while-excluded.
     public static async Task<AddResult> AddEntryAsync(BplDocsDbContext db, Actor actor, Guid documentId, PrincipalKind kind, Guid principalId,
-        AccessEffect effect, string? reason, string correlationId, string field, CancellationToken ct)
+        AccessEffect effect, string? reason, string correlationId, string field, CancellationToken ct, bool removeFromRoute = false)
     {
         var trimmed = reason?.Trim();
         if (effect == AccessEffect.Exclude && string.IsNullOrEmpty(trimmed)) return Fail(Problems.Validation(("reason", "required")));
@@ -91,6 +91,8 @@ internal static class AccessRules
                 warnings.Add("expected_signatory");
         }
         if (await ActiveEntryExistsAsync(db, documentId, kind, principalId, effect, ct)) return Fail(Problems.Conflict("duplicate", "An identical active entry already exists."));
+        if (effect == AccessEffect.Exclude && await SignatoryConflictAsync(db, actor, documentId, kind, principalId, trimmed!, removeFromRoute, correlationId, ct) is { } conflict)
+            return Fail(conflict);
         if (effect == AccessEffect.Grant && await ActiveEntryExistsAsync(db, documentId, kind, principalId, AccessEffect.Exclude, ct))
             return Fail(Problems.Conflict("principal_excluded", "This principal is excluded; remove the exclusion first."));
 
@@ -110,6 +112,34 @@ internal static class AccessRules
         return new AddResult(null, entry, warnings);
 
         static AddResult Fail(IResult e) => new(e, null, []);
+    }
+
+    /// Stage 3 (handoff §2 "excluded signatory conflict"): a person holding a place on the open signing route cannot simply
+    /// be excluded. Without `removeFromRoute` the answer is 409 `active_signatory`; with it, their unsigned places are
+    /// removed in the same transaction (route admins only). A person who has already signed cannot be excluded this way.
+    /// Takes the document row lock, so a signature and an exclusion of the same person cannot interleave.
+    private static async Task<IResult?> SignatoryConflictAsync(BplDocsDbContext db, Actor actor, Guid documentId, PrincipalKind kind, Guid principalId,
+        string reason, bool removeFromRoute, string correlationId, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM documents WHERE id = {documentId} FOR UPDATE", ct);
+        var state = await RouteEndpoints.LoadOpenAsync(db, documentId, ct);
+        if (state is null) return null;
+        var only = new DocumentAccessFacts(Guid.Empty, Guid.Empty, [new AccessEntryFact(kind, principalId, AccessEffect.Exclude)], new HashSet<Guid>());
+        var hit = new List<BplDocs.Domain.Documents.SignatoryAssignment>();
+        foreach (var a in state.Assignments.Where(a => BplDocs.Domain.Documents.RouteRules.IsActive(a.Status)))
+            if (await ActorLoader.LoadAsync(db, a.UserId, ct) is { } target && !target.Has(BplDocs.Domain.Organization.Capability.ViewAllNoExclusions) && DocumentAccessPolicy.IsExcluded(target, only))
+                hit.Add(a);
+        if (hit.Count == 0) return null;
+        if (hit.Any(a => a.Status == BplDocs.Domain.Documents.AssignmentStatus.Signed))
+            return Problems.Conflict("active_signatory", "This person has already signed on the current route and cannot be excluded now.");
+        if (!removeFromRoute)
+            return Problems.Conflict("active_signatory", "This person is on the signing route. Replace or remove them from the route first.");
+        var facts = (await db.LoadFactsAsync(documentId, ct))!;
+        if (!DocumentAccessPolicy.CanEditRoute(actor, facts)) return Problems.Forbidden("forbidden");
+        var doc = await db.Documents.SingleAsync(d => d.Id == documentId, ct);
+        foreach (var a in hit)
+            if (await RouteEndpoints.RemoveCoreAsync(db, doc, state, a.Id, actor.UserId, "Excluded: " + reason, correlationId, DateTimeOffset.UtcNow, ct) is { } error) return error;
+        return null;
     }
 
     private static bool TargetsActor(Actor actor, PrincipalKind kind, Guid id) => kind switch

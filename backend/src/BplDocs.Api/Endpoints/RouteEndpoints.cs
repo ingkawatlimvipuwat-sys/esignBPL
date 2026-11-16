@@ -28,6 +28,7 @@ public static class RouteEndpoints
     public sealed record FieldRequest(int Page, double X, double Y, double W, double H, uint ExpectedVersion);
     public sealed record NewRevisionRequest(List<SignerInput>? Signers);
     public sealed record ReasonRequest(string? Reason);
+    public sealed record HandOverRequest(Guid UserId, string? Reason);
 
     public sealed record FieldDto(int Page, double X, double Y, double W, double H, bool Confirmed);
     /// State: signed | to_sign (stage open) | waiting (stage not open yet) | paused | returned | removed | replaced | handed_over | rejected.
@@ -53,6 +54,7 @@ public static class RouteEndpoints
         g.MapPut("/documents/{id:guid}/route/assignments/{aid:guid}/field", FieldAsync);
         g.MapPost("/documents/{id:guid}/route/finalise", FinaliseAsync);
         g.MapPost("/documents/{id:guid}/route/revisions", NewRevisionAsync);
+        g.MapPost("/documents/{id:guid}/route/assignments/{aid:guid}/hand-over", HandOverAsync);
         g.MapPost("/documents/{id:guid}/return", ReturnAsync);
         g.MapPost("/documents/{id:guid}/reject", RejectAsync);
         g.MapPost("/documents/{id:guid}/resume", ResumeAsync);
@@ -614,5 +616,37 @@ public static class RouteEndpoints
         var name = await db.Users.Where(u => u.Id == s.Actor.UserId).Select(u => u.DisplayName).SingleAsync(ct);
         AuditWriter.Record(db, s.Actor.UserId, "route.rejected", id, c.CorrelationId(), new { by = name, reason, status = next.Status.ToString() }, "RouteRejected", s.Route.Revision.VersionId);
         return await SaveAsync(s, db, c, ct);
+    }
+
+    // ---- hand over (D-039 Q3) -----------------------------------------------------------------------------------
+
+    /// A signer who has not signed passes their place to another company person, with a reason. The new person signs as
+    /// themselves in the same stage and spot; route, history and the evidence page show both. Not delegation.
+    private static async Task<IResult> HandOverAsync(Guid id, Guid aid, HandOverRequest? req, HttpContext c, BplDocsDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var (scope, deny) = await BeginAsync(id, c, db, (a, f, _) => DocumentAccessPolicy.CanHandOver(a, f), ct);
+        if (deny is not null) return deny;
+        await using var s = scope!;
+        var errors = new List<(string, string)>();
+        var reason = Reason(req?.Reason, errors);
+        if (req is null || req.UserId == Guid.Empty) errors.Add(("userId", "required"));
+        if (errors.Count > 0) return Problems.Validation(errors.ToArray());
+        if (s.Doc.SignatureMethod != SignatureMethod.Electronic || s.Doc.Status != DocumentStatus.InProgress || s.Route is null) return WrongState();
+        var mine = s.Route.Assignments.FirstOrDefault(a => a.Id == aid);
+        if (mine is null || mine.UserId != s.Actor.UserId) return Problems.Forbidden("not_assignee");
+        var cannot = RouteRules.CanHandOver(s.Route.Facts(), RouteState.Fact(mine), s.Actor.UserId, req!.UserId);
+        if (cannot == "duplicate") return Problems.Conflict("duplicate", "This person is already on the route.");
+        if (cannot is not null) return Problems.Conflict(cannot, "This place can no longer be handed over.");
+        var (toName, ineligible) = await EligibleAsync(db, s.Facts, req.UserId, ct);
+        if (ineligible is not null) return ineligible;
+        var row = TakeOver(db, s.Route, mine, req.UserId, s.Actor.UserId, clock.GetUtcNow(), AssignmentStatus.HandedOver, reason!, handedOver: true);
+        var fromName = await db.Users.Where(u => u.Id == s.Actor.UserId).Select(u => u.DisplayName).SingleAsync(ct);
+        AuditWriter.Record(db, s.Actor.UserId, "route.handed_over", id, c.CorrelationId(), new { from = fromName, to = toName, fromUserId = mine.UserId, toUserId = row.UserId, reason },
+            "RouteHandedOver", s.Route.Revision.VersionId);
+        // The person who handed over may no longer be able to see the document, so no route view is returned.
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException e) when (e.InnerException is Npgsql.PostgresException { SqlState: "23505" }) { return Problems.Conflict("duplicate", "This person is already on the route."); }
+        await s.Tx.CommitAsync(ct);
+        return Results.Ok(new { assignmentId = row.Id, toDisplayName = toName });
     }
 }

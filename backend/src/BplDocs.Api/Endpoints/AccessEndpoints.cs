@@ -17,7 +17,7 @@ public static class AccessEndpoints
         Guid CreatedBy, string CreatedByDisplayName, DateTimeOffset CreatedAt);
     /// Non-managers receive no exclusion entries, only their number (D-022).
     public sealed record AccessOverview(List<PolicyItem> Policy, List<AccessEntryDto> Grants, List<AccessEntryDto> Exclusions, int ExclusionCount, bool CanManage);
-    public sealed record AddAccessRequest(PrincipalKind? PrincipalKind, Guid PrincipalId, AccessEffect? Effect, string? Reason);
+    public sealed record AddAccessRequest(PrincipalKind? PrincipalKind, Guid PrincipalId, AccessEffect? Effect, string? Reason, bool RemoveFromRoute = false);
     public sealed record AccessAdded(Guid Id, List<string> Warnings);
     public sealed record Viewer(Guid UserId, string DisplayName, string Via);
     public sealed record EffectiveViewers(int Count, bool Truncated, List<Viewer> People);
@@ -86,10 +86,13 @@ public static class AccessEndpoints
         if (req is not null && req.PrincipalId == Guid.Empty) errors.Add(("principalId", "required"));
         if (errors.Count > 0 || req is null) return Problems.Validation(errors.ToArray());
 
-        var r = await AccessRules.AddEntryAsync(db, actor, id, req.PrincipalKind!.Value, req.PrincipalId, req.Effect!.Value, req.Reason, c.CorrelationId(), "principalId", ct);
+        // One transaction: an exclusion and the route change it may need succeed or fail together (Stage 3).
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var r = await AccessRules.AddEntryAsync(db, actor, id, req.PrincipalKind!.Value, req.PrincipalId, req.Effect!.Value, req.Reason, c.CorrelationId(), "principalId", ct, req.RemoveFromRoute);
         if (r.Error is not null) return r.Error;
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (AccessRules.IsUniqueViolation(ex)) { return Problems.Conflict("duplicate", "An identical active entry already exists."); }
+        await tx.CommitAsync(ct);
         return Results.Created($"/api/v1/documents/{id}/access", new AccessAdded(r.Entry!.Id, r.Warnings));
     }
 
