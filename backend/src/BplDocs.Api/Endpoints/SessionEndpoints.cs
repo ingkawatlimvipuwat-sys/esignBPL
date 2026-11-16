@@ -28,6 +28,17 @@ public static class SessionEndpoints
                 ? Results.Redirect("/")
                 : Results.Challenge(new AuthenticationProperties { RedirectUri = SafeReturnUrl(returnUrl) }, [OpenIdConnectDefaults.AuthenticationScheme]))
             .AllowAnonymous();
+
+        // Identity confirmation before signing [IT1]: asks the identity provider to authenticate the person again
+        // (OIDC max_age), which renews the session with a fresh auth_time. Development uses POST /api/v1/dev/reauth.
+        var maxAge = SigningAuth.MaxAgeSeconds(app.Configuration);
+        app.MapGet("/auth/reauth", (string? returnUrl) =>
+        {
+            if (devSignIn) return Results.Redirect(SafeReturnUrl(returnUrl));
+            var props = new AuthenticationProperties { RedirectUri = SafeReturnUrl(returnUrl) };
+            props.SetParameter(Microsoft.IdentityModel.Protocols.OpenIdConnect.OpenIdConnectParameterNames.MaxAge, (TimeSpan?)TimeSpan.FromSeconds(maxAge));
+            return Results.Challenge(props, [OpenIdConnectDefaults.AuthenticationScheme]);
+        }).AllowAnonymous();
     }
 
     /// POST /api/v1/auth/logout on the secured group: CSRF-checked, ends the session cookie.

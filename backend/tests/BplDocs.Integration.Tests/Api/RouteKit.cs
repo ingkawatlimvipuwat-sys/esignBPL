@@ -110,4 +110,50 @@ internal static class RouteKit
 
     internal static async Task<List<string>> EventsAsync(HttpClient c, Guid id) =>
         (await c.GetFromJsonAsync<JsonElement>($"/api/v1/documents/{id}/activity", Ct)).EnumerateArray().Select(e => e.GetProperty("eventType").GetString()!).ToList();
+
+    // ---- signing ----
+
+    internal sealed record Signed(Guid EvidenceId, DateTimeOffset SignedAt, string EvidenceSha256, string Status, bool Replayed);
+    internal sealed record Evidence(Guid Id, Guid AssignmentId, Guid SignerId, string SignerDisplayName, DateTimeOffset SignedAt, Guid VersionId, int VersionNumber,
+        int RevisionNumber, int Stage, string Source, string IntentText, string AuthMethod, string EvidenceSha256, JsonElement Strokes, Field? Field, string? HandedOverFromDisplayName);
+    internal sealed record EvidenceList(List<Evidence> Items, bool ChainIntact);
+
+    /// A small zig-zag in a 3:1 pad; `seed` moves it so two signatures differ.
+    internal static object Strokes(double seed = 0) => new
+    {
+        aspect = 3.0,
+        strokes = new[] { Enumerable.Range(0, 24).Select(i => new[] { Math.Round(0.1 + 0.03 * i, 4), Math.Round(0.5 + 0.3 * Math.Sin(i + seed), 4) }).ToArray() },
+    };
+
+    internal static async Task Reauth(HttpClient c, int? ageSeconds = null) =>
+        (await c.PostAsJsonAsync("/api/v1/dev/reauth", new { ageSeconds }, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+    /// Signs as the client's user with what that user's screen currently shows; `change` edits the request body.
+    internal static async Task<HttpResponseMessage> Sign(HttpClient c, Guid id, string? key = null, Func<Dictionary<string, object?>, Dictionary<string, object?>>? change = null, bool reauth = true)
+    {
+        if (reauth) await Reauth(c);
+        var route = await GetRoute(c, id);
+        var body = new Dictionary<string, object?>
+        {
+            ["assignmentId"] = route.MyAssignment?.Id ?? Guid.NewGuid(), ["versionId"] = route.Current?.VersionId ?? Guid.NewGuid(), ["revisionId"] = route.Current?.Id ?? Guid.NewGuid(),
+            ["manifestSha256"] = route.Current?.ManifestSha256, ["strokes"] = Strokes(), ["useStored"] = false, ["intentConfirmed"] = true, ["intentLanguage"] = "en",
+        };
+        return await SendSign(c, id, change?.Invoke(body) ?? body, key);
+    }
+
+    internal static async Task<HttpResponseMessage> SendSign(HttpClient c, Guid id, object body, string? key = null)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/documents/{id}/signatures") { Content = JsonContent.Create(body) };
+        req.Headers.Add("Idempotency-Key", key ?? "sig-" + Guid.NewGuid().ToString("N"));
+        return await c.SendAsync(req, Ct);
+    }
+
+    internal static async Task<Signed> SignOk(ApiFactory api, string userKey, Guid id)
+    {
+        var r = await Sign(await api.ClientAsAsync(userKey), id);
+        r.StatusCode.ShouldBe(HttpStatusCode.Created, await r.Content.ReadAsStringAsync(Ct));
+        return (await r.Content.ReadFromJsonAsync<Signed>(Json, Ct))!;
+    }
+
+    internal static async Task<EvidenceList> EvidenceAsync(HttpClient c, Guid id) => (await c.GetFromJsonAsync<EvidenceList>($"/api/v1/documents/{id}/signatures", Json, Ct))!;
 }

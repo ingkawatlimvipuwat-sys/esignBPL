@@ -9,6 +9,7 @@ public static class DevEndpoints
 {
     public sealed record DevUserDto(Guid Id, string Key, string DisplayName, string RoleSummary);
     public sealed record LoginRequest(Guid UserId);
+    public sealed record ReauthRequest(int? AgeSeconds);
 
     public static void MapDevEndpoints(this RouteGroupBuilder g)
     {
@@ -35,6 +36,19 @@ public static class DevEndpoints
             if (!await db.Users.AsNoTracking().AnyAsync(u => u.Id == req.UserId && u.Issuer == "dev", ct))
                 return Results.Problem(statusCode: 404, type: "not_found", title: "Unknown user.");
             c.Response.Cookies.Append(DevAuthenticationHandler.Cookie, req.UserId.ToString(),
+                new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Lax, Path = "/", IsEssential = true });
+            c.Response.Cookies.Delete(DevAuthenticationHandler.ReauthCookie, new CookieOptions { Path = "/" });   // a new user has not confirmed anything
+            return Results.NoContent();
+        });
+
+        // Stands in for "sign in again at the company identity provider" before signing [IT1]. ageSeconds lets tests
+        // produce a confirmation that is already old.
+        dev.MapPost("/reauth", (ReauthRequest? req, HttpContext c, TimeProvider clock) =>
+        {
+            if (!c.Request.Cookies.TryGetValue(DevAuthenticationHandler.Cookie, out var raw) || !Guid.TryParse(raw, out var userId))
+                return Results.Problem(statusCode: 401, type: "unauthenticated", title: "Sign in first.");
+            var at = clock.GetUtcNow().ToUnixTimeSeconds() - Math.Clamp(req?.AgeSeconds ?? 0, 0, 86400);
+            c.Response.Cookies.Append(DevAuthenticationHandler.ReauthCookie, $"{userId}:{at}",
                 new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Lax, Path = "/", IsEssential = true });
             return Results.NoContent();
         });
