@@ -123,8 +123,8 @@ Excluding a person who holds an active assignment: 409 `active_signatory` with a
 ## Tasks
 
 ### Task 1 — Spike: final PDF with PdfPig (decide library)
-- [ ] Throwaway test project: (a) draw signature strokes onto chosen spots of existing pages of a synthetic multi-page PDF (incl. a rotated page and a page with a crop box) without changing the original content; (b) append an evidence page with Thai + English text using embedded Noto Sans Thai; check page count and text extraction, and inspect visually by rasterising with Chromium.
-- [ ] Record the result and the chosen library as D-039 (PdfPig, or PDFsharp 6.2.4 MIT if PdfPig fails on Thai or merging). No production code.
+- [x] Throwaway test project: (a) draw signature strokes onto chosen spots of existing pages of a synthetic multi-page PDF (incl. a rotated page and a page with a crop box) without changing the original content; (b) append an evidence page with Thai + English text using embedded Noto Sans Thai; check page count and text extraction, and inspect visually by rasterising with Chromium.
+- [x] (recorded as D-040) Record the result and the chosen library as D-039 (PdfPig, or PDFsharp 6.2.4 MIT if PdfPig fails on Thai or merging). No production code.
 
 ### Task 2 — Domain: route and workflow rules (pure)
 - [ ] `ElectronicWorkflowTests`: every allowed transition above; release rules for Ordered/AnyOrder/Manual; completion only when final + all required active assignments on the current revision/version are signed; MD/VP with no assignment cannot sign; unreleased assignment cannot sign (gate 2); paused assignments cannot sign; replaced/removed ones cannot sign.
