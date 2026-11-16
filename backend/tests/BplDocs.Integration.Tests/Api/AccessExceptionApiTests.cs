@@ -106,7 +106,8 @@ public class AccessExceptionApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         var actions = await vp.GetFromJsonAsync<JsonElement>("/api/v1/my/actions", Ct);
         actions.GetProperty("items").EnumerateArray().ShouldContain(a => a.GetProperty("kind").GetString() == "confirm_registration" && a.GetProperty("documentId").GetGuid() == docId);
         var detail = (await vp.GetFromJsonAsync<Detail>($"/api/v1/documents/{docId}", Ct))!;
-        var ok = await vp.PostAsJsonAsync($"/api/v1/documents/{docId}/confirm", new { classification = "Confidential", signatureMethod = "Electronic", expectedVersion = detail.ConcurrencyToken }, Ct);
+        (await PhysicalApiTests.AddSigner(await api.ClientAsAsync("legal-employee"), docId, new { externalName = "Somchai P." })).EnsureSuccessStatusCode();
+        var ok = await vp.PostAsJsonAsync($"/api/v1/documents/{docId}/confirm", new { classification = "Confidential", signatureMethod = "Physical", expectedVersion = detail.ConcurrencyToken }, Ct);
         ok.StatusCode.ShouldBe(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync(Ct));
 
         var creator = await api.ClientAsAsync("legal-employee");

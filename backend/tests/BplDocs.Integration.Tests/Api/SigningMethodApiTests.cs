@@ -76,9 +76,11 @@ public class SigningMethodApiTests(ApiFactory api) : IClassFixture<ApiFactory>
             (await FieldError(r, "signatureMethod")).ShouldBe("invalid", bad);
         }
 
+        await RouteKit.Confirm(admin, id).ShouldBeProblem(HttpStatusCode.UnprocessableEntity, "route_empty");   // Stage 3: needs a signing route
+        await RouteKit.ReadyRouteAsync(api, id);
         (await Confirm(admin, id, "Electronic")).StatusCode.ShouldBe(HttpStatusCode.OK);
         var after = (await admin.GetFromJsonAsync<Detail>($"/api/v1/documents/{id}", Ct))!;
-        after.Status.ShouldBe("Registered");        // Electronic waits for Stage 3
+        after.Status.ShouldBe("InProgress");        // the signing route has started
         after.SignatureMethod.ShouldBe("Electronic");
 
         // The creator (viewer) sees the chosen method in the history, and can filter the register by it.

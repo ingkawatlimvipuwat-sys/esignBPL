@@ -225,7 +225,7 @@ public static class DocumentQueryEndpoints
         return rows.Select(r => new ActivityItem(r.OccurredAt,
             r.ActorUserId is { } a ? names.GetValueOrDefault(a) : "System", r.EventType,
             // Paper-signing events (signers, scans, checks, custody) are shown in full to every viewer, like access changes.
-            SafeSummary(r.SummaryJson, full: r.EventType.StartsWith("access.") || r.EventType.StartsWith("physical.") || (canManage && r.EventType.StartsWith("exclusion")), canManage))).ToList();
+            SafeSummary(r.SummaryJson, full: r.EventType.StartsWith("access.") || r.EventType.StartsWith("physical.") || r.EventType.StartsWith("route.") || r.EventType.StartsWith("signature.") || (canManage && r.EventType.StartsWith("exclusion")), canManage))).ToList();
     }
 
     private static bool NamesPrincipal(AuditEvent e, Guid userId)

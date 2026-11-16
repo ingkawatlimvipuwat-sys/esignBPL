@@ -1,0 +1,113 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using BplDocs.Integration.Tests.Infrastructure;
+using Shouldly;
+using static BplDocs.Integration.Tests.Api.DocumentApiTests;
+
+namespace BplDocs.Integration.Tests.Api;
+
+/// Shared steps for Stage 3 API tests: draft a memo, build a route, place spots, confirm as Electronic, read the route.
+internal static class RouteKit
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
+
+    internal sealed record Field(int Page, double X, double Y, double W, double H, bool Confirmed);
+    internal sealed record Assignment(Guid Id, Guid UserId, string DisplayName, bool Required, string Status, string State, Field? Field, DateTimeOffset? SignedAt,
+        string? ChangeReason, string? HandedOverFromDisplayName, string? ReplacedByDisplayName);
+    internal sealed record Stage(Guid Id, int Order, string? Name, bool Released, DateTimeOffset? ReleasedAt, List<Assignment> Assignments);
+    internal sealed record Revision(Guid Id, int Number, Guid VersionId, int VersionNumber, string? ManifestSha256, Guid? BasePdfFileId, string? BasePdfSha256, int? PageCount,
+        string Mode, bool IsFinal, bool Open, string? ClosedReason, uint ConcurrencyToken, bool AllCurrentSigned, List<Stage> Stages)
+    {
+        public Assignment Of(Guid user) => Stages.SelectMany(s => s.Assignments).Single(a => a.UserId == user && a.Status is "Assigned" or "Signed" or "Paused" or "Returned" && a.UserId == user);
+        public IEnumerable<Assignment> All => Stages.SelectMany(s => s.Assignments);
+    }
+    internal sealed record MyAssignment(Guid Id, bool CanSign, string? SignBlockedReason, bool CanHandOver, bool CanReject, bool CanReturn);
+    internal sealed record Permissions(bool CanEdit, bool CanSuggest, bool CanRelease, bool CanFinalise, bool CanReturn, bool CanResume, bool CanStartNewRevision);
+    internal sealed record Route(string Status, string SignatureMethod, Revision? Current, List<Revision> History, MyAssignment? MyAssignment, Permissions Permissions);
+    internal sealed record Detail(uint ConcurrencyToken, string Status);
+
+    internal static async Task<Guid> UserAsync(ApiFactory api, string key) =>
+        (await api.CreateClient().GetFromJsonAsync<List<ApiFactory.DevUser>>("/api/v1/dev/users", Ct))!.Single(u => u.Key == key).Id;
+
+    internal static async Task<string> TypeOf(HttpResponseMessage r)
+    {
+        var text = await r.Content.ReadAsStringAsync(Ct);
+        if (text.Length == 0) return "";
+        using var d = JsonDocument.Parse(text);
+        return d.RootElement.ValueKind == JsonValueKind.Object && d.RootElement.TryGetProperty("type", out var t) ? t.GetString()! : "";
+    }
+
+    internal static async Task ShouldBeProblem(this Task<HttpResponseMessage> call, HttpStatusCode status, string type)
+    {
+        var r = await call;
+        var body = await r.Content.ReadAsStringAsync(Ct);
+        r.StatusCode.ShouldBe(status, body);
+        (await TypeOf(r)).ShouldBe(type, body);
+    }
+
+    internal static async Task<Guid> DraftAsync(ApiFactory api, string title, int pages = 2)
+    {
+        var creator = await api.ClientAsAsync("creator");
+        var (fin, _, memo) = await LookupsAsync(creator);
+        return (await RegisterOkAsync(creator, fin, memo, TestPdfs.WithText(Enumerable.Range(1, pages).Select(i => $"{title} page {i}").ToArray()), title)).Id;
+    }
+
+    internal static async Task<Route> GetRoute(HttpClient c, Guid id) => (await c.GetFromJsonAsync<Route>($"/api/v1/documents/{id}/route", Json, Ct))!;
+
+    /// stages: each inner array is one stage of user keys; a key ending in '?' is an optional signer.
+    internal static async Task<HttpResponseMessage> PutRoute(ApiFactory api, HttpClient c, Guid id, string mode, string[][] stages, bool? isFinal = null, uint? expectedVersion = null)
+    {
+        var body = new List<object>();
+        foreach (var stage in stages)
+        {
+            var signers = new List<object>();
+            foreach (var key in stage) signers.Add(new { userId = await UserAsync(api, key.TrimEnd('?')), required = !key.EndsWith('?') });
+            body.Add(new { signers });
+        }
+        return await c.PutAsJsonAsync($"/api/v1/documents/{id}/route", new { mode, isFinal, stages = body, expectedVersion }, Ct);
+    }
+
+    internal static async Task<HttpResponseMessage> PlaceField(HttpClient admin, Guid id, Guid assignmentId, int page = 1, double x = 0.55, double y = 0.8, double w = 0.3, double h = 0.08, uint? expectedVersion = null)
+    {
+        var token = expectedVersion ?? (await GetRoute(admin, id)).Current!.ConcurrencyToken;
+        return await admin.PutAsJsonAsync($"/api/v1/documents/{id}/route/assignments/{assignmentId}/field", new { page, x, y, w, h, expectedVersion = token }, Ct);
+    }
+
+    internal static async Task PlaceAllFields(HttpClient admin, Guid id)
+    {
+        var n = 0;
+        foreach (var a in (await GetRoute(admin, id)).Current!.All.Where(a => a.Status is "Assigned" or "Paused" && a.Field is not { Confirmed: true }).ToList())
+            (await PlaceField(admin, id, a.Id, y: 0.1 + 0.1 * n++)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    internal static async Task<HttpResponseMessage> Confirm(HttpClient c, Guid id, string method = "Electronic")
+    {
+        var token = (await c.GetFromJsonAsync<Detail>($"/api/v1/documents/{id}", Ct))!.ConcurrencyToken;
+        return await c.PostAsJsonAsync($"/api/v1/documents/{id}/confirm", new { classification = "Confidential", signatureMethod = method, expectedVersion = token }, Ct);
+    }
+
+    /// Gives a Finance draft a one-signer route with its spot placed, so it can be confirmed as Electronic.
+    internal static async Task ReadyRouteAsync(ApiFactory api, Guid id, string signer = "employee")
+    {
+        var admin = await api.ClientAsAsync("fin-admin");
+        (await PutRoute(api, admin, id, "Ordered", [[signer]])).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await PlaceAllFields(admin, id);
+    }
+
+    /// A memo confirmed as Electronic with the given route, all spots placed. Returns the document id.
+    internal static async Task<Guid> StartedAsync(ApiFactory api, string title, string mode, string[][] stages, bool? isFinal = null, int pages = 2)
+    {
+        var id = await DraftAsync(api, title, pages);
+        var admin = await api.ClientAsAsync("fin-admin");
+        (await PutRoute(api, admin, id, mode, stages, isFinal)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await PlaceAllFields(admin, id);
+        var confirmed = await Confirm(admin, id);
+        confirmed.StatusCode.ShouldBe(HttpStatusCode.OK, await confirmed.Content.ReadAsStringAsync(Ct));
+        return id;
+    }
+
+    internal static async Task<List<string>> EventsAsync(HttpClient c, Guid id) =>
+        (await c.GetFromJsonAsync<JsonElement>($"/api/v1/documents/{id}/activity", Ct)).EnumerateArray().Select(e => e.GetProperty("eventType").GetString()!).ToList();
+}

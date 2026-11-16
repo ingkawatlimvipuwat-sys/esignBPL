@@ -6,7 +6,7 @@ public sealed class WorkflowRevision
 {
     public Guid Id { get; init; }
     public Guid DocumentId { get; init; }
-    public Guid VersionId { get; init; }
+    public Guid VersionId { get; set; }               // fixed once the route has started; a draft route follows the latest draft content
     public int Number { get; init; }
     public RouteMode Mode { get; set; }
     public bool IsFinal { get; set; }                 // the admin's "no more signers" mark; completion needs it

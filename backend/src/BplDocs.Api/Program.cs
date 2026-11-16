@@ -101,6 +101,7 @@ secured.MapFileEndpoints();
 secured.MapAccessEndpoints();
 secured.MapExclusionRequestEndpoints();
 secured.MapPhysicalEndpoints();
+secured.MapRouteEndpoints();
 secured.MapSavedViewEndpoints();
 secured.MapPrincipalEndpoints();
 secured.MapAdminOrganizationEndpoints();

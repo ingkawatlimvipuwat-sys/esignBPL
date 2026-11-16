@@ -121,6 +121,8 @@ public static class DocumentCommandEndpoints
         if (req?.Classification is not { } classification) return Problems.Validation(("classification", "required"));
         if (!Enum.IsDefined(classification)) return Problems.Validation(("classification", "invalid"));
 
+        // Same lock as route changes, so the route cannot change between this check and the release (Stage 3).
+        await using var tx = await RouteEndpoints.LockDocumentAsync(db, id, ct);
         var doc = await db.Documents.SingleOrDefaultAsync(d => d.Id == id, ct);
         if (doc is null) return Problems.DocumentNotFound();
         if (doc.Status != DocumentStatus.Draft) return Problems.Conflict("not_draft", "Only a draft registration can be confirmed.");
@@ -134,7 +136,8 @@ public static class DocumentCommandEndpoints
         {
             SignatureMethod.Physical => PhysicalWorkflow.Next(doc.Status, doc.VerificationState, PhysicalAction.ConfirmPhysical),
             SignatureMethod.AlreadySigned => PhysicalWorkflow.Next(doc.Status, doc.VerificationState, PhysicalAction.ConfirmImported),
-            _ => new PhysicalState(DocumentStatus.Registered, doc.VerificationState, null),   // Electronic: waits for Stage 3
+            SignatureMethod.Electronic => new PhysicalState(ElectronicWorkflow.Next(doc.Status, ElectronicAction.ConfirmElectronic).Status, doc.VerificationState, null),
+            _ => new PhysicalState(DocumentStatus.Registered, doc.VerificationState, null),
         };
         if (next.Error is not null) return Problems.Conflict(next.Error, "This document cannot be confirmed in its current state.");
         Guid? newOwner = null;
@@ -142,6 +145,15 @@ public static class DocumentCommandEndpoints
         {
             if (!await db.Users.AnyAsync(u => u.Id == ownerId && u.IsActive, ct)) return Problems.Validation(("ownerId", "unknown_or_inactive"));
             newOwner = ownerId;
+        }
+
+        // Stage 3: an electronic document starts its signing route in the same transaction, or is not confirmed at all.
+        // Runs before the document itself is touched: on error nothing of the confirmation is pending.
+        if (method == SignatureMethod.Electronic &&
+            await RouteEndpoints.StartOnConfirmAsync(db, doc, facts, actor.UserId, c.CorrelationId(), DateTimeOffset.UtcNow, ct) is { } routeError)
+        {
+            await tx.CommitAsync(ct);   // keeps only what StartOnConfirmAsync saved on purpose (spots un-confirmed after a content change)
+            return routeError;
         }
 
         // Optimistic concurrency: the caller's token is compared against the row's xmin when the UPDATE runs.
@@ -160,6 +172,7 @@ public static class DocumentCommandEndpoints
             "DocumentRegistrationConfirmed");
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Problems.Conflict("concurrency", "The document was changed by someone else. Reload and try again."); }
+        await tx.CommitAsync(ct);
         return Results.Ok(new ConfirmedDocument(doc.Id, doc.Status, doc.Version));
     }
 

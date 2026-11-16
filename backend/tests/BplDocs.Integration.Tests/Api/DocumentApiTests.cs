@@ -225,6 +225,7 @@ public class DocumentApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         var admin = await api.ClientAsAsync("fin-admin");
         var detail = await admin.GetFromJsonAsync<DetailVersion>($"/api/v1/documents/{created.Id}", Ct);
         var newOwner = await UserIdAsync("employee");
+        await RouteKit.ReadyRouteAsync(api, created.Id);
         (await admin.PostAsJsonAsync($"/api/v1/documents/{created.Id}/confirm", new { signatureMethod = "Electronic", classification = "Confidential", ownerId = newOwner, expectedVersion = detail!.ConcurrencyToken }, Ct)).EnsureSuccessStatusCode();
 
         await using (var db = BplDocsDbContext.Create(api.ConnectionString))
@@ -264,6 +265,7 @@ public class DocumentApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         var admin = await api.ClientAsAsync("fin-admin");
         var detail = await admin.GetFromJsonAsync<DetailVersion>($"/api/v1/documents/{created!.Id}", Ct);
         detail!.Status.ShouldBe("Draft");
+        await RouteKit.ReadyRouteAsync(api, created.Id);
         (await admin.PostAsJsonAsync($"/api/v1/documents/{created.Id}/confirm", new { signatureMethod = "Electronic", classification = "Confidential", ownerId = (Guid?)null, expectedVersion = detail.ConcurrencyToken + 1 }, Ct))
             .StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await creator.PostAsJsonAsync($"/api/v1/documents/{created.Id}/confirm", new { signatureMethod = "Electronic", classification = "Confidential", expectedVersion = 0 }, Ct))
@@ -271,7 +273,7 @@ public class DocumentApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         var ok = await admin.PostAsJsonAsync($"/api/v1/documents/{created.Id}/confirm", new { signatureMethod = "Electronic", classification = "HighlyRestricted", ownerId = (Guid?)null, expectedVersion = detail.ConcurrencyToken }, Ct);
         ok.StatusCode.ShouldBe(HttpStatusCode.OK);
         var after = await admin.GetFromJsonAsync<DetailVersion>($"/api/v1/documents/{created.Id}", Ct);
-        after!.Status.ShouldBe("Registered");
+        after!.Status.ShouldBe("InProgress");
         after.Classification.ShouldBe("HighlyRestricted");
         // already confirmed -> not a draft any more
         (await admin.PostAsJsonAsync($"/api/v1/documents/{created.Id}/confirm", new { signatureMethod = "Electronic", classification = "Confidential", expectedVersion = after.ConcurrencyToken }, Ct))
@@ -376,6 +378,7 @@ public class DocumentApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         var (fin, _, memo) = await LookupsAsync(creator);
         var a = await RegisterOkAsync(creator, fin, memo, TestPdfs.WithText("mr-a"), "Mine A " + Guid.NewGuid().ToString("N")[..6]);
         var b = await RegisterOkAsync(creator, fin, memo, TestPdfs.WithText("mr-b"), "Mine B " + Guid.NewGuid().ToString("N")[..6]);
+        await RouteKit.ReadyRouteAsync(api, b.Id);
         var detail = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/documents/{b.Id}", Ct);
         (await admin.PostAsJsonAsync($"/api/v1/documents/{b.Id}/confirm", new { signatureMethod = "Electronic", classification = "GeneralInternal", expectedVersion = detail.GetProperty("concurrencyToken").GetUInt32() }, Ct)).EnsureSuccessStatusCode();
 
@@ -441,6 +444,7 @@ public class DocumentApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         creatorActions.GetProperty("items").GetArrayLength().ShouldBe(0);
 
         // confirming removes the draft from the actions list
+        await RouteKit.ReadyRouteAsync(api, created.Id);
         var detail = await admin.GetFromJsonAsync<DetailVersion>($"/api/v1/documents/{created.Id}", Ct);
         (await admin.PostAsJsonAsync($"/api/v1/documents/{created.Id}/confirm", new { signatureMethod = "Electronic", classification = "Confidential", expectedVersion = detail!.ConcurrencyToken }, Ct)).EnsureSuccessStatusCode();
         var final = await admin.GetFromJsonAsync<JsonElement>("/api/v1/my/actions", Ct);
