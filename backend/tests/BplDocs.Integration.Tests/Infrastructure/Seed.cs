@@ -78,4 +78,25 @@ public sealed class Seed
         await ctx.SaveChangesAsync(ct);
         return d;
     }
+
+    /// A one-stage route on a new empty version of the document, with one assignment per (user, status).
+    public async Task<(WorkflowRevision Revision, RouteStage Stage, List<SignatoryAssignment> Assignments)> RouteAsync(Document d, CancellationToken ct = default,
+        params (Guid user, AssignmentStatus status)[] people)
+    {
+        var number = ctx.DocumentVersions.Count(v => v.DocumentId == d.Id) + 1;
+        var version = new DocumentVersion { Id = Guid.NewGuid(), DocumentId = d.Id, Number = number, CreatedBy = d.CreatorId };
+        ctx.DocumentVersions.Add(version);
+        await ctx.SaveChangesAsync(ct);
+        var revision = new WorkflowRevision { Id = Guid.NewGuid(), DocumentId = d.Id, VersionId = version.Id, Number = ctx.WorkflowRevisions.Count(r => r.DocumentId == d.Id) + 1, CreatedBy = d.CreatorId };
+        var stage = new RouteStage { Id = Guid.NewGuid(), RevisionId = revision.Id, Order = 1 };
+        ctx.WorkflowRevisions.Add(revision);
+        await ctx.SaveChangesAsync(ct);
+        ctx.RouteStages.Add(stage);
+        await ctx.SaveChangesAsync(ct);
+        var assignments = people.Select(p => new SignatoryAssignment { Id = Guid.NewGuid(), DocumentId = d.Id, RevisionId = revision.Id, StageId = stage.Id,
+            UserId = p.user, Status = p.status, CreatedBy = d.CreatorId }).ToList();
+        ctx.SignatoryAssignments.AddRange(assignments);
+        await ctx.SaveChangesAsync(ct);
+        return (revision, stage, assignments);
+    }
 }

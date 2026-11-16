@@ -26,4 +26,5 @@ public sealed class Document
     public uint Version { get; set; }             // mapped to xmin (optimistic concurrency)
     public List<DocumentVersion> Versions { get; init; } = [];
     public List<AccessEntry> AccessEntries { get; init; } = [];
+    public List<SignatoryAssignment> Assignments { get; init; } = [];   // every route revision; used by the visibility filter
 }

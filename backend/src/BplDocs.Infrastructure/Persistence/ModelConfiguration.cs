@@ -128,6 +128,90 @@ internal static class ModelConfiguration
             e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.RecordedBy).OnDelete(DeleteBehavior.Restrict);
         });
+
+        // ---- Stage 3: electronic signing ------------------------------------------------------------------------
+        b.Entity<WorkflowRevision>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Version).IsRowVersion();
+            e.Property(x => x.ClosedReason).HasMaxLength(50);
+            e.HasIndex(x => new { x.DocumentId, x.Number }).IsUnique();
+            // One open route per document.
+            e.HasIndex(x => x.DocumentId).IsUnique().HasDatabaseName("ux_workflow_revisions_open").HasFilter("closed_at IS NULL");
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DocumentVersion>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedBy).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<RouteStage>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.HasIndex(x => x.RevisionId);
+            e.HasOne<WorkflowRevision>().WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<SignatoryAssignment>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ChangeReason).HasMaxLength(1000);
+            e.HasIndex(x => new { x.DocumentId, x.UserId });
+            e.HasIndex(x => x.StageId);
+            // One active place per person per route. Active = Assigned(0), Signed(1), Paused(2), Returned(6) (RouteRules.IsActive).
+            e.HasIndex(x => new { x.RevisionId, x.UserId }).IsUnique().HasDatabaseName("ux_signatory_assignments_active").HasFilter("status IN (0, 1, 2, 6)");
+            e.HasOne<Document>().WithMany(d => d.Assignments).HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<WorkflowRevision>().WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<RouteStage>().WithMany().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedBy).OnDelete(DeleteBehavior.Restrict);
+            e.ToTable(t =>
+            {
+                // The spot is all there or not at all, lies inside the page, and only a placed spot can be confirmed.
+                t.HasCheckConstraint("ck_signatory_assignments_field_complete",
+                    "num_nulls(field_page, field_x, field_y, field_w, field_h) IN (0, 5)");
+                t.HasCheckConstraint("ck_signatory_assignments_field_in_page",
+                    "field_page IS NULL OR (field_page >= 1 AND field_x >= 0 AND field_y >= 0 AND field_w > 0 AND field_h > 0 AND field_x + field_w <= 1 AND field_y + field_h <= 1)");
+                t.HasCheckConstraint("ck_signatory_assignments_confirmed_has_field", "NOT field_confirmed OR field_page IS NOT NULL");
+            });
+        });
+        b.Entity<SignatureEvidence>(e =>
+        {
+            e.ToTable("signature_evidence");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.AssignmentId).IsUnique();                              // no double signing
+            e.HasIndex(x => new { x.SignerId, x.IdempotencyKey }).IsUnique();
+            // The chain cannot fork: one first record per document, one successor per record.
+            e.HasIndex(x => new { x.DocumentId, x.PreviousEvidenceSha256 }).IsUnique().AreNullsDistinct(false);
+            e.Property(x => x.StrokesJson).HasColumnType("text");
+            e.Property(x => x.IdempotencyKey).HasMaxLength(100);
+            e.Property(x => x.AuthMethod).HasMaxLength(50);
+            e.Property(x => x.IntentText).HasMaxLength(500);
+            e.Property(x => x.IntentLanguage).HasMaxLength(10);
+            foreach (var hash in new[] { nameof(SignatureEvidence.BasePdfSha256), nameof(SignatureEvidence.ManifestSha256), nameof(SignatureEvidence.StrokesSha256),
+                         nameof(SignatureEvidence.PreviousEvidenceSha256), nameof(SignatureEvidence.EvidenceSha256) })
+                e.Property(hash).HasMaxLength(64);
+            e.HasOne<SignatoryAssignment>().WithMany().HasForeignKey(x => x.AssignmentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DocumentVersion>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<WorkflowRevision>().WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.SignerId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<StoredSignature>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.StrokesJson).HasColumnType("text");
+            e.HasIndex(x => x.UserId).IsUnique().HasDatabaseName("ux_stored_signatures_current").HasFilter("replaced_at IS NULL");
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<FinalisationJob>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.RevisionId).IsUnique();                                // one job per completed route
+            e.HasIndex(x => new { x.Status, x.NextAttemptAt });
+            e.Property(x => x.LastError).HasMaxLength(2000);
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<WorkflowRevision>().WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<FileArtifact>().WithMany().HasForeignKey(x => x.FinalPdfFileId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<FileArtifact>().WithMany().HasForeignKey(x => x.EvidenceFileId).OnDelete(DeleteBehavior.Restrict);
+        });
         b.Entity<ReferenceCounter>(e => { e.HasKey(x => x.Year); e.Property(x => x.Year).ValueGeneratedNever(); });
     }
 }

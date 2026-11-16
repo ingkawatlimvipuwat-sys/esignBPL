@@ -48,6 +48,30 @@ public static class DocumentAccessPolicy
             (status == DocumentStatus.Draft && doc.CreatorId == actor.UserId) ||
             ((status is DocumentStatus.Draft or DocumentStatus.AwaitingSignatures or DocumentStatus.ReturnedForCorrection) && IsPaperAdmin(actor, doc)));
 
+    // --- Stage 3 electronic signing (D-039). "Route admin" = the same people who run paper signing. ---
+
+    /// Build and change the route, place signature spots, add late signers [Q2].
+    public static bool CanEditRoute(Actor actor, DocumentAccessFacts doc) => IsPaperAdmin(actor, doc);
+    public static bool CanReleaseStage(Actor actor, DocumentAccessFacts doc) => IsPaperAdmin(actor, doc);
+    public static bool CanReplaceSigner(Actor actor, DocumentAccessFacts doc) => IsPaperAdmin(actor, doc);
+    public static bool CanFinaliseRoute(Actor actor, DocumentAccessFacts doc) => IsPaperAdmin(actor, doc);
+    public static bool CanResume(Actor actor, DocumentAccessFacts doc) => IsPaperAdmin(actor, doc);
+
+    /// The creator may propose signers while the document is a draft; the admin decides at confirmation.
+    public static bool CanSuggestRoute(Actor actor, DocumentAccessFacts doc, DocumentStatus status) =>
+        status == DocumentStatus.Draft && CanView(actor, doc) && (doc.CreatorId == actor.UserId || IsPaperAdmin(actor, doc));
+
+    /// Signing is only for a person on the route who can still view the document (exclusion and deactivation win).
+    /// Seeing everything (MD, VP) or administering the department is never enough. Which assignment, whether its stage
+    /// is open and whether the content is current are checked by RouteRules.CanSign and the signing transaction.
+    public static bool CanSign(Actor actor, DocumentAccessFacts doc) => IsSignatory(actor, doc);
+    public static bool CanReject(Actor actor, DocumentAccessFacts doc) => IsSignatory(actor, doc);
+    public static bool CanHandOver(Actor actor, DocumentAccessFacts doc) => IsSignatory(actor, doc);
+    public static bool CanReturn(Actor actor, DocumentAccessFacts doc) => IsSignatory(actor, doc) || IsPaperAdmin(actor, doc);
+
+    private static bool IsSignatory(Actor actor, DocumentAccessFacts doc) =>
+        CanView(actor, doc) && doc.SignatoryUserIds.Contains(actor.UserId);
+
     private static bool IsPaperAdmin(Actor actor, DocumentAccessFacts doc) =>
         CanView(actor, doc) && (actor.AdminDepartmentIds.Contains(doc.DepartmentId) || actor.Has(Capability.RecordsAdministration));
 

@@ -31,6 +31,12 @@ public sealed class BplDocsDbContext(DbContextOptions<BplDocsDbContext> options)
     public DbSet<PhysicalVerification> PhysicalVerifications => Set<PhysicalVerification>();
     public DbSet<ImportFacts> ImportFacts => Set<ImportFacts>();
     public DbSet<CustodyEvent> CustodyEvents => Set<CustodyEvent>();
+    public DbSet<WorkflowRevision> WorkflowRevisions => Set<WorkflowRevision>();
+    public DbSet<RouteStage> RouteStages => Set<RouteStage>();
+    public DbSet<SignatoryAssignment> SignatoryAssignments => Set<SignatoryAssignment>();
+    public DbSet<SignatureEvidence> SignatureEvidence => Set<SignatureEvidence>();
+    public DbSet<StoredSignature> StoredSignatures => Set<StoredSignature>();
+    public DbSet<FinalisationJob> FinalisationJobs => Set<FinalisationJob>();
 
     public static BplDocsDbContext Create(string connectionString) =>
         new((DbContextOptions<BplDocsDbContext>)Configure(new DbContextOptionsBuilder<BplDocsDbContext>(), connectionString).Options);

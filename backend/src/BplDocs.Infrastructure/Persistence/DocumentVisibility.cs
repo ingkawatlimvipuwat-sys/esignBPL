@@ -9,6 +9,9 @@ namespace BplDocs.Infrastructure.Persistence;
 /// Keep in lock-step with the domain policy; VisibilityParityTests enforces equivalence.
 public static class DocumentVisibility
 {
+    /// Same set as RouteRules.IsActive: a person holding one of these on any route of the document is a signatory.
+    public static readonly AssignmentStatus[] ActiveAssignment = [AssignmentStatus.Assigned, AssignmentStatus.Signed, AssignmentStatus.Paused, AssignmentStatus.Returned];
+
     public static IQueryable<Document> VisibleTo(this IQueryable<Document> docs, Actor actor)
     {
         if (!actor.IsActive) return docs.Where(_ => false);
@@ -32,7 +35,7 @@ public static class DocumentVisibility
         return notExcluded.Where(d =>
             adminDepts.Contains(d.DepartmentId) ||
             d.CreatorId == userId ||
-            // Stage 3: || signatory assignments for userId
+            d.Assignments.Any(s => s.UserId == userId && ActiveAssignment.Contains(s.Status)) ||
             d.AccessEntries.Any(a => a.RevokedAt == null && a.Effect == AccessEffect.Grant &&
                 ((a.PrincipalKind == PrincipalKind.User && a.PrincipalId == userId) ||
                  (a.PrincipalKind == PrincipalKind.Group && groupIds.Contains(a.PrincipalId)) ||
@@ -49,6 +52,8 @@ public static class DocumentVisibility
         var entries = await ctx.AccessEntries.AsNoTracking()
             .Where(a => a.DocumentId == documentId && a.RevokedAt == null)
             .Select(a => new AccessEntryFact(a.PrincipalKind, a.PrincipalId, a.Effect)).ToListAsync(ct);
-        return new DocumentAccessFacts(head.DepartmentId, head.CreatorId, entries, new HashSet<Guid>()); // Stage 3: signatories
+        var signatories = await ctx.SignatoryAssignments.AsNoTracking()
+            .Where(s => s.DocumentId == documentId && ActiveAssignment.Contains(s.Status)).Select(s => s.UserId).Distinct().ToListAsync(ct);
+        return new DocumentAccessFacts(head.DepartmentId, head.CreatorId, entries, signatories.ToHashSet());
     }
 }

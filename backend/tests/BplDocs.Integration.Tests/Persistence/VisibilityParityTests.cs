@@ -77,9 +77,24 @@ public class VisibilityParityTests(PostgresDatabase db) : IClassFixture<Postgres
         await s.DocumentAsync("unknown-kind exclude", creator.Id, s.Finance, ct, ((PrincipalKind)99, Guid.NewGuid(), AccessEffect.Exclude));
         await s.DocumentAsync("unknown-kind grant", creator.Id, s.Finance, ct, ((PrincipalKind)99, stranger.Id, AccessEffect.Grant));
 
-        var users = new[] { md, mdDisabled, vp, vpExcluded, vpDeptScoped, finAdmin, creator, auditor, auditorExcluded, stranger,
+        // Stage 3: holding an active place on a signing route gives view; inactive places do not; exclusion still wins.
+        var signer = await s.UserAsync("signer", s.EmployeeRole, s.Legal, ct: ct);
+        var formerSigner = await s.UserAsync("former-signer", s.EmployeeRole, s.Legal, ct: ct);
+        var signerExcluded = await s.UserAsync("signer-excluded", s.EmployeeRole, s.Legal, ct: ct);
+        foreach (var status in Enum.GetValues<AssignmentStatus>())
+            await s.RouteAsync(await s.DocumentAsync($"route {status}", creator.Id, s.Legal, ct), ct, (signer.Id, status));
+        await s.RouteAsync(await s.DocumentAsync("route handed over", creator.Id, s.Legal, ct), ct,
+            (formerSigner.Id, AssignmentStatus.HandedOver), (signer.Id, AssignmentStatus.Assigned));
+        await s.RouteAsync(await s.DocumentAsync("route signer excluded", creator.Id, s.Legal, ct, (PrincipalKind.User, signerExcluded.Id, AccessEffect.Exclude)), ct,
+            (signerExcluded.Id, AssignmentStatus.Assigned), (vpExcluded.Id, AssignmentStatus.Signed));
+        var twoRoutes = await s.DocumentAsync("route old revision signed", creator.Id, s.Legal, ct);
+        var (oldRevision, _, _) = await s.RouteAsync(twoRoutes, ct, (formerSigner.Id, AssignmentStatus.Signed));
+        oldRevision.ClosedAt = DateTimeOffset.UtcNow; oldRevision.ClosedReason = "superseded_by_version"; await ctx.SaveChangesAsync(ct);
+        await s.RouteAsync(twoRoutes, ct, (signer.Id, AssignmentStatus.Assigned));
+
+        var users = new[] { signer, formerSigner, signerExcluded, md, mdDisabled, vp, vpExcluded, vpDeptScoped, finAdmin, creator, auditor, auditorExcluded, stranger,
                             tech, records, reviewerUser, reviewerOffUser, disabledExcluded, groupExcluded, revokedGrantee, multi };
-        var docs = await ctx.Documents.Include(d => d.AccessEntries).AsNoTracking().ToListAsync(ct);
+        var docs = await ctx.Documents.Include(d => d.AccessEntries).Include(d => d.Assignments).AsNoTracking().ToListAsync(ct);
 
         foreach (var u in users)
         {
@@ -96,6 +111,18 @@ public class VisibilityParityTests(PostgresDatabase db) : IClassFixture<Postgres
             var actor = (await ActorLoader.LoadAsync(ctx, u.Id, ct))!;
             return await ctx.Documents.VisibleTo(actor).AnyAsync(d => d.Title == title, ct);
         }
+        (await Sees(signer, "route Assigned")).ShouldBeTrue();
+        (await Sees(signer, "route Signed")).ShouldBeTrue();
+        (await Sees(signer, "route Paused")).ShouldBeTrue();
+        (await Sees(signer, "route Returned")).ShouldBeTrue();
+        (await Sees(signer, "route Removed")).ShouldBeFalse();
+        (await Sees(signer, "route Replaced")).ShouldBeFalse();
+        (await Sees(signer, "route HandedOver")).ShouldBeFalse();
+        (await Sees(signer, "route Rejected")).ShouldBeFalse();
+        (await Sees(formerSigner, "route handed over")).ShouldBeFalse();
+        (await Sees(signerExcluded, "route signer excluded")).ShouldBeFalse();
+        (await Sees(vpExcluded, "route signer excluded")).ShouldBeTrue();
+        (await Sees(formerSigner, "route old revision signed")).ShouldBeTrue();   // signed an earlier version: keeps seeing the record
         (await Sees(disabledExcluded, "disabled role excluded, user granted")).ShouldBeFalse();
         (await Sees(reviewerUser, "role grant (enabled)")).ShouldBeTrue();
         (await Sees(reviewerOffUser, "role grant (disabled)")).ShouldBeFalse();
@@ -138,5 +165,19 @@ public class VisibilityParityTests(PostgresDatabase db) : IClassFixture<Postgres
         facts.ShouldNotBeNull();
         DocumentAccessPolicy.CanView(actor, facts).ShouldBeFalse();
         (await ctx.LoadFactsAsync(Guid.NewGuid(), ct)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task LoadFactsAsync_reads_active_signatories_only()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = BplDocsDbContext.Create(db.ConnectionString);
+        var s = new Seed(ctx); await s.BaseAsync(ct);
+        var creator = await s.UserAsync("c4", s.EmployeeRole, s.Finance, ct: ct);
+        var a = await s.UserAsync("a4", s.EmployeeRole, s.Legal, ct: ct);
+        var b = await s.UserAsync("b4", s.EmployeeRole, s.Legal, ct: ct);
+        var d = await s.DocumentAsync("facts route", creator.Id, s.Finance, ct);
+        await s.RouteAsync(d, ct, (a.Id, AssignmentStatus.Assigned), (b.Id, AssignmentStatus.Removed));
+        (await ctx.LoadFactsAsync(d.Id, ct))!.SignatoryUserIds.ShouldBe([a.Id]);
     }
 }
