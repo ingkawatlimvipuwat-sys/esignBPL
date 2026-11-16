@@ -156,4 +156,14 @@ internal static class RouteKit
     }
 
     internal static async Task<EvidenceList> EvidenceAsync(HttpClient c, Guid id) => (await c.GetFromJsonAsync<EvidenceList>($"/api/v1/documents/{id}/signatures", Json, Ct))!;
+
+    internal static Task<HttpResponseMessage> Post(HttpClient c, Guid id, string action, object? body = null) =>
+        c.PostAsJsonAsync($"/api/v1/documents/{id}/{action}", body ?? new { }, Ct);
+
+    internal static async Task<HttpResponseMessage> AddVersion(HttpClient c, Guid id, params string[] pages)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/documents/{id}/versions") { Content = DocumentApiTests.Form(TestPdfs.WithText(pages), null) };
+        req.Headers.Add("Idempotency-Key", "ver-" + Guid.NewGuid().ToString("N"));
+        return await c.SendAsync(req, Ct);
+    }
 }

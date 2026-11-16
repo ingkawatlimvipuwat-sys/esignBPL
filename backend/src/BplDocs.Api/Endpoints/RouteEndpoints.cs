@@ -27,6 +27,7 @@ public static class RouteEndpoints
     public sealed record RemoveRequest(string? Reason, uint ExpectedVersion);
     public sealed record FieldRequest(int Page, double X, double Y, double W, double H, uint ExpectedVersion);
     public sealed record NewRevisionRequest(List<SignerInput>? Signers);
+    public sealed record ReasonRequest(string? Reason);
 
     public sealed record FieldDto(int Page, double X, double Y, double W, double H, bool Confirmed);
     /// State: signed | to_sign (stage open) | waiting (stage not open yet) | paused | returned | removed | replaced | handed_over | rejected.
@@ -52,6 +53,9 @@ public static class RouteEndpoints
         g.MapPut("/documents/{id:guid}/route/assignments/{aid:guid}/field", FieldAsync);
         g.MapPost("/documents/{id:guid}/route/finalise", FinaliseAsync);
         g.MapPost("/documents/{id:guid}/route/revisions", NewRevisionAsync);
+        g.MapPost("/documents/{id:guid}/return", ReturnAsync);
+        g.MapPost("/documents/{id:guid}/reject", RejectAsync);
+        g.MapPost("/documents/{id:guid}/resume", ResumeAsync);
     }
 
     // ---- shared state -------------------------------------------------------------------------------------------
@@ -224,7 +228,8 @@ public static class RouteEndpoints
             var blocked = !DocumentAccessPolicy.CanSign(actor, facts) ? "forbidden" : !inProgress ? "invalid_state" : RouteRules.CanSign(routeFacts, RouteState.Fact(my), actor.UserId);
             mine = new MyAssignmentDto(my.Id, blocked is null, blocked,
                 inProgress && DocumentAccessPolicy.CanHandOver(actor, facts) && my.Status == AssignmentStatus.Assigned,
-                inProgress && DocumentAccessPolicy.CanReject(actor, facts) && my.Status == AssignmentStatus.Assigned,
+                DocumentAccessPolicy.CanReject(actor, facts) && ((inProgress && my.Status == AssignmentStatus.Assigned)
+                    || (doc.Status == DocumentStatus.ReturnedForCorrection && my.Status is AssignmentStatus.Paused or AssignmentStatus.Returned)),
                 inProgress && DocumentAccessPolicy.CanReturn(actor, facts) && my.Status == AssignmentStatus.Assigned);
         }
         var electronic = doc.SignatureMethod == SignatureMethod.Electronic;
@@ -543,6 +548,71 @@ public static class RouteEndpoints
         s.Doc.Status = next.Status;
         AuditWriter.Record(db, s.Actor.UserId, "route.revision_started", id, c.CorrelationId(), new { revision = number, signers = people.Count, status = next.Status.ToString() },
             "RouteRevisionStarted", versionId);
+        return await SaveAsync(s, db, c, ct);
+    }
+
+    // ---- return for correction, reject, resume (D-039 Q4) -------------------------------------------------------
+
+    /// A signer whose turn has not passed, or the route admin, sends the document back with a reason. Signing pauses for
+    /// everyone; signatures already given stay valid unless the content is then replaced (gate 5).
+    private static async Task<IResult> ReturnAsync(Guid id, ReasonRequest? req, HttpContext c, BplDocsDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var (scope, deny) = await BeginAsync(id, c, db, (a, f, _) => DocumentAccessPolicy.CanReturn(a, f), ct);
+        if (deny is not null) return deny;
+        await using var s = scope!;
+        var errors = new List<(string, string)>();
+        var reason = Reason(req?.Reason, errors);
+        if (errors.Count > 0) return Problems.Validation(errors.ToArray());
+        var next = ElectronicWorkflow.Next(s.Doc.Status, ElectronicAction.Return);
+        if (s.Doc.SignatureMethod != SignatureMethod.Electronic || next.Error is not null || s.Route is null) return WrongState();
+        var admin = DocumentAccessPolicy.CanEditRoute(s.Actor, s.Facts);
+        var mine = s.Route.Assignments.FirstOrDefault(a => a.UserId == s.Actor.UserId && RouteRules.IsActive(a.Status));
+        if (!admin && mine?.Status != AssignmentStatus.Assigned) return Problems.Conflict("already_signed", "You have already signed; ask the document administrator to return it.");
+        foreach (var a in s.Route.Assignments.Where(a => a.Status == AssignmentStatus.Assigned)) a.Status = AssignmentStatus.Paused;
+        if (mine is { Status: AssignmentStatus.Paused }) { mine.Status = AssignmentStatus.Returned; mine.ChangeReason = reason; }
+        s.Doc.Status = next.Status;
+        Touch(db, s.Route.Revision);
+        var name = await db.Users.Where(u => u.Id == s.Actor.UserId).Select(u => u.DisplayName).SingleAsync(ct);
+        AuditWriter.Record(db, s.Actor.UserId, "route.returned", id, c.CorrelationId(), new { by = name, reason, status = next.Status.ToString() }, "RouteReturned", s.Route.Revision.VersionId);
+        return await SaveAsync(s, db, c, ct);
+    }
+
+    /// The admin lets signing continue on the same content: earlier signatures still count.
+    private static async Task<IResult> ResumeAsync(Guid id, HttpContext c, BplDocsDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var (scope, deny) = await BeginAsync(id, c, db, (a, f, _) => DocumentAccessPolicy.CanResume(a, f), ct);
+        if (deny is not null) return deny;
+        await using var s = scope!;
+        var next = ElectronicWorkflow.Next(s.Doc.Status, ElectronicAction.Resume);
+        if (s.Doc.SignatureMethod != SignatureMethod.Electronic || next.Error is not null || s.Route is null) return WrongState();
+        foreach (var a in s.Route.Assignments.Where(a => a.Status is AssignmentStatus.Paused or AssignmentStatus.Returned)) a.Status = AssignmentStatus.Assigned;
+        s.Doc.Status = next.Status;
+        Touch(db, s.Route.Revision);
+        AuditWriter.Record(db, s.Actor.UserId, "route.resumed", id, c.CorrelationId(), new { status = next.Status.ToString() }, "RouteResumed", s.Route.Revision.VersionId);
+        Advance(db, s.Doc, s.Route, c.CorrelationId(), clock.GetUtcNow());
+        return await SaveAsync(s, db, c, ct);
+    }
+
+    /// A signer who has not signed refuses the document. Final: the route is closed and the history kept.
+    private static async Task<IResult> RejectAsync(Guid id, ReasonRequest? req, HttpContext c, BplDocsDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var (scope, deny) = await BeginAsync(id, c, db, (a, f, _) => DocumentAccessPolicy.CanReject(a, f), ct);
+        if (deny is not null) return deny;
+        await using var s = scope!;
+        var errors = new List<(string, string)>();
+        var reason = Reason(req?.Reason, errors);
+        if (errors.Count > 0) return Problems.Validation(errors.ToArray());
+        var next = ElectronicWorkflow.Next(s.Doc.Status, ElectronicAction.Reject);
+        if (s.Doc.SignatureMethod != SignatureMethod.Electronic || next.Error is not null || s.Route is null) return WrongState();
+        var mine = s.Route.Assignments.FirstOrDefault(a => a.UserId == s.Actor.UserId && RouteRules.IsActive(a.Status));
+        if (mine is null) return Problems.Forbidden("forbidden");
+        if (mine.Status == AssignmentStatus.Signed) return Problems.Conflict("already_signed", "You have already signed this document.");
+        var now = clock.GetUtcNow();
+        mine.Status = AssignmentStatus.Rejected; mine.ChangeReason = reason;
+        s.Route.Revision.ClosedAt = now; s.Route.Revision.ClosedReason = "rejected";
+        s.Doc.Status = next.Status;
+        var name = await db.Users.Where(u => u.Id == s.Actor.UserId).Select(u => u.DisplayName).SingleAsync(ct);
+        AuditWriter.Record(db, s.Actor.UserId, "route.rejected", id, c.CorrelationId(), new { by = name, reason, status = next.Status.ToString() }, "RouteRejected", s.Route.Revision.VersionId);
         return await SaveAsync(s, db, c, ct);
     }
 }

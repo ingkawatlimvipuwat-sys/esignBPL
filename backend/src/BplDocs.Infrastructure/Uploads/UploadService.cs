@@ -117,8 +117,10 @@ public sealed class UploadService(BplDocsDbContext ctx, IFileStore store, IMalwa
         var requestHash = RequestHash("version", pdf, documentId, cleanName);
         var replay = await CheckIdempotencyAsync(userId, idempotencyKey, requestHash, ct);
         if (replay is not null) return replay;
-        var head = await ctx.Documents.AsNoTracking().Where(d => d.Id == documentId).Select(d => new { d.Status, d.VerificationState }).SingleOrDefaultAsync(ct);
+        var head = await ctx.Documents.AsNoTracking().Where(d => d.Id == documentId).Select(d => new { d.Status, d.VerificationState, d.SignatureMethod }).SingleOrDefaultAsync(ct);
         if (head is null) return new UploadResult(UploadOutcome.Rejected, documentId, null, "document_not_found");
+        // Stage 3: an electronic document takes new content only as a draft or after it was returned for correction.
+        if (!Signing.RouteSupersede.AllowsNewVersion(head.SignatureMethod, head.Status)) return new UploadResult(UploadOutcome.Rejected, documentId, null, "invalid_state");
         // A completed paper record is final: new content needs a new document (Stage 2). Waiting states restart signing.
         if (head.Status == DocumentStatus.Completed) return new UploadResult(UploadOutcome.Rejected, documentId, null, "invalid_state");
 
@@ -135,10 +137,20 @@ public sealed class UploadService(BplDocsDbContext ctx, IFileStore store, IMalwa
         await using var tx = await ctx.Database.BeginTransactionAsync(ct);
         try
         {
+            // Same row lock as route and signing changes: the status cannot move between this check and the commit.
+            await ctx.Database.ExecuteSqlAsync($"SELECT 1 FROM documents WHERE id = {documentId} FOR UPDATE", ct);
+            var doc = await ctx.Documents.SingleAsync(d => d.Id == documentId, ct);
+            await ctx.Entry(doc).ReloadAsync(ct);
+            if (doc.Status == DocumentStatus.Completed || !Signing.RouteSupersede.AllowsNewVersion(doc.SignatureMethod, doc.Status))
+            {
+                await AbortAsync(tx, before);
+                return new UploadResult(UploadOutcome.Rejected, documentId, null, "invalid_state");
+            }
             var next = (await ctx.DocumentVersions.Where(v => v.DocumentId == documentId).MaxAsync(v => (int?)v.Number, ct) ?? 0) + 1;
             ctx.DocumentVersions.Add(NewVersion(documentId, versionId, next, userId, fileId, finalKey, cleanName, stored, inspection));
             AddText(fileId, text);
-            var doc = await ctx.Documents.SingleAsync(d => d.Id == documentId, ct);
+            await ctx.SaveChangesAsync(ct);   // the new version exists before a new route points at it
+            await Signing.RouteSupersede.ApplyAsync(ctx, doc, versionId, next, userId, correlationId, clock.GetUtcNow(), ct);
             var restart = PhysicalWorkflow.Next(doc.Status, doc.VerificationState, PhysicalAction.NewVersion);
             if (restart.Error is null && restart.Status != doc.Status)
             {
