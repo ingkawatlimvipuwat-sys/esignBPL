@@ -45,7 +45,13 @@ test('register, confirm, exclude a VP, share with an employee, download', async 
   // 2. Department administrator confirms the draft, then excludes vp-excluded in the Access tab.
   await loginAs(page, 'fin-admin')
   await page.goto(docUrl)
-  await page.getByRole('radio', { name: 'Electronic' }).check()   // D-034: internal memos may be e-signed, so a method must be ticked
+  // D-034: internal memos may be e-signed, so a method must be ticked. Electronic needs a signing route (Stage 3, covered in
+  // stage3.spec.ts); this scenario is about the register and access, so it uses paper with one outside signer.
+  await page.getByRole('radio', { name: 'Physical' }).check()
+  await page.getByLabel('Someone outside the company').check()
+  await page.getByLabel('Name', { exact: true }).fill('Somchai P.')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(page.locator('.signer-list')).toContainText('Somchai P.')
   await page.getByRole('button', { name: 'Confirm and register' }).click()
   await expect(page.getByRole('heading', { name: 'Confirm this draft' })).toHaveCount(0)
 

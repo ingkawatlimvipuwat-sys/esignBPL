@@ -315,3 +315,54 @@ code { font-family: var(--font-num); font-size: 12px; background: var(--bpl-snow
   .content { padding: 0 !important; margin: 0 !important; }
   .cover-sheet { border: 0; padding: 0; max-width: none; }
 }
+
+/* ---- Stage 3: electronic signing ---- */
+.chip[data-status='InProgress'], .chip[data-status='Finalising'] { color: var(--st-progress-fg); background: var(--st-progress-bg); }
+.chip[data-status='Rejected'] { color: var(--st-reject-fg); background: var(--st-reject-bg); }
+.route-panel, .route-draft { display: flex; flex-direction: column; gap: 12px; }
+.route-stages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.route-stage { border: 1px solid var(--ui-divider); border-radius: var(--radius-control); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.route-stage .signer-list { list-style: none; padding-left: 0; }
+.route-stage .signer-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.signer-list li[data-state='signed'] strong::after { content: ' ✓'; color: var(--st-done-fg); }
+.other-options summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; color: var(--ui-text-2); }
+.pdf-pages { display: flex; flex-direction: column; gap: 12px; background: var(--bpl-snow); padding: 8px; border-radius: var(--radius-control); min-width: 0; }
+.pdf-page { position: relative; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); width: 100%; min-height: 120px; }
+.pdf-canvas { display: block; width: 100%; height: auto; }
+.pdf-overlay { position: absolute; inset: 0; }
+.pdf-page-n { position: absolute; right: 6px; bottom: 4px; font-family: var(--font-num); font-size: 12px; color: var(--ui-text-2); background: rgba(255, 255, 255, 0.85); padding: 0 6px; border-radius: 6px; pointer-events: none; }
+.spot { position: absolute; box-sizing: border-box; border: 2px dashed var(--st-progress-fg); background: rgba(31, 95, 173, 0.12); border-radius: 4px; display: flex; align-items: flex-start; overflow: hidden; }
+.spot > span:first-child { font-size: 11px; line-height: 1.2; padding: 1px 4px; background: var(--st-progress-fg); color: #fff; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.spot-other { border-color: var(--bpl-grey); background: rgba(163, 160, 161, 0.15); }
+.spot-other > span:first-child { background: var(--ui-text-2); }
+.spot-mine { border-color: var(--bpl-blood-red); background: rgba(199, 35, 62, 0.10); }
+.spot-mine > span:first-child { background: var(--bpl-blood-red); }
+.spot-edit { cursor: move; touch-action: none; border-style: solid; border-color: var(--bpl-blood-red); background: rgba(199, 35, 62, 0.14); }
+.spot-edit > span:first-child { background: var(--bpl-blood-red); }
+.spot-handle { position: absolute; right: -2px; bottom: -2px; width: 28px; height: 28px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--bpl-blood-red) 50%); }
+.dialog:has(.placer) { width: min(920px, 100%); max-height: 94vh; }
+.placer { display: flex; flex-direction: column; gap: 12px; }
+.placer-keys { align-items: flex-end; }
+.placer-doc { max-height: 58vh; overflow: auto; border: 1px solid var(--ui-divider); border-radius: var(--radius-control); }
+.placer-doc .pdf-page { cursor: crosshair; }
+.placer-actions { justify-content: flex-end; }
+.placer-actions .muted { margin-right: auto; }
+.sign-card { display: flex; flex-direction: column; gap: 14px; max-width: 720px; padding: 20px; }
+.sign-read { display: flex; flex-direction: column; gap: 12px; max-width: 900px; }
+.sign-bar { position: sticky; bottom: 0; display: flex; justify-content: flex-end; padding: 10px; background: rgba(255, 255, 255, 0.94); border-top: 1px solid var(--ui-divider); }
+.sign-bar .btn { min-width: 160px; }
+.sig-pad { display: flex; flex-direction: column; gap: 8px; }
+.sig-canvas { width: 100%; aspect-ratio: 3 / 1; min-height: 150px; border: 2px dashed var(--ui-border); border-radius: var(--radius-control); background: #fff; touch-action: none; cursor: crosshair; }
+.sig-pad-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sig-preview { width: 100%; max-width: 360px; border: 1px solid var(--ui-divider); border-radius: var(--radius-control); background: #fff; }
+.sig-preview path { fill: none; stroke: #0d1a66; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 767.98px) {
+  .sign-bar { bottom: 78px; }   /* clear of the fixed bottom tabs */
+}
+@media (max-width: 700px) {
+  .sign-bar .btn { flex: 1 1 auto; }
+  .sig-canvas { aspect-ratio: 2 / 1; }
+}
+.suggest-route > summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; font-weight: 600; }
+.row-change > summary { cursor: pointer; min-height: var(--tap); display: inline-flex; align-items: center; padding: 0 10px; color: var(--ui-text-2); text-decoration: underline; }
+.row-change[open] { flex: 1 1 100%; }

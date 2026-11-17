@@ -27,8 +27,8 @@ export function SignersEditor({ docId, canEdit, help }: { docId: string; canEdit
   // Keep the card short: the add form opens on request once someone is listed.
   const showForm = canEdit && (open || (signers.data?.length ?? 0) === 0)
 
-  function submit(e: FormEvent) {
-    e.preventDefault()
+  // Not a <form>: this editor is also shown inside the confirm form, and a form inside a form submits the outer one.
+  function submit() {
     const body = mode === 'person' ? (person ? { userId: person.id } : null) : (name.trim() ? { externalName: name.trim(), externalOrganisation: org.trim() || undefined } : null)
     if (!body) return
     add.mutate(body, { onSuccess: () => { setPerson(null); setName(''); setOrg('') } })
@@ -56,7 +56,8 @@ export function SignersEditor({ docId, canEdit, help }: { docId: string; canEdit
         <div><button type="button" className="btn btn-secondary" onClick={() => setOpen(true)}>{t('paper.addSigner')}</button></div>
       )}
       {showForm && (
-        <form className="signer-add" onSubmit={submit} aria-label={t('paper.add')}>
+        <div className="signer-add" role="group" aria-label={t('paper.add')}
+          onKeyDown={(e) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement && e.target.type !== 'radio') { e.preventDefault(); submit() } }}>
           <div className="chipgroup seg" role="radiogroup" aria-label={t('paper.signers')}>
             {(['person', 'outsider'] as const).map((m) => (
               <label key={m} className="check"><input type="radio" name={`signer-mode-${docId}`} checked={mode === m} onChange={() => setMode(m)} />
@@ -75,9 +76,9 @@ export function SignersEditor({ docId, canEdit, help }: { docId: string; canEdit
             )}
           {err && <div className="banner banner-error" role="alert">{errorMessage(t, err, 'paper.errors')}</div>}
           <div className="form-actions">
-            <button type="submit" className="btn btn-secondary" disabled={add.isPending || (mode === 'person' ? !person : !name.trim())}>{t('paper.add')}</button>
+            <button type="button" className="btn btn-secondary" disabled={add.isPending || (mode === 'person' ? !person : !name.trim())} onClick={submit}>{t('paper.add')}</button>
           </div>
-        </form>
+        </div>
       )}
     </div>
   )

@@ -1,7 +1,7 @@
 // Mirrors backend/src/BplDocs.Api/Contracts and Endpoints records. Enums are JSON strings.
-export type DocumentStatus = 'Draft' | 'Registered' | 'AwaitingSignatures' | 'AwaitingVerification' | 'ReturnedForCorrection' | 'Completed' | 'Cancelled'
+export type DocumentStatus = 'Draft' | 'Registered' | 'AwaitingSignatures' | 'AwaitingVerification' | 'ReturnedForCorrection' | 'Completed' | 'InProgress' | 'Finalising' | 'Rejected' | 'Cancelled'
 export type VerificationState = 'None' | 'NotVerified' | 'Verified'
-export type FileRole = 'BasePdf' | 'Attachment' | 'SignedScan'
+export type FileRole = 'BasePdf' | 'Attachment' | 'SignedScan' | 'FinalPdf' | 'EvidenceJson'
 export type Classification = 'GeneralInternal' | 'DepartmentRestricted' | 'Confidential' | 'HighlyRestricted'
 export type SignatureMethod = 'None' | 'Electronic' | 'Physical' | 'AlreadySigned'
 export type Provenance = 'Registered' | 'Imported'
@@ -40,7 +40,8 @@ export interface DocumentListItem {
 export interface DocumentPage { items: DocumentListItem[]; total: number; page: number; pageSize: number }
 /** notFinished = Draft; finished = Registered or Cancelled. Counts ignore the status filter. */
 export interface RequestCounts { notFinished: number; finished: number; all: number }
-export interface MyRequestsPage extends DocumentPage { counts: RequestCounts }
+/** waitingOn: for documents being signed, the people whose signature is awaited now (by document id). */
+export interface MyRequestsPage extends DocumentPage { counts: RequestCounts; waitingOn?: Record<string, string[]> }
 
 export interface FileDto { id: string; originalFilename: string; sizeBytes: number; sha256: string | null; pageCount: number | null; hasExtractableText: boolean; role: FileRole }
 export interface VersionDto { id: string; number: number; createdAt: string; createdByDisplayName: string; manifestSha256: string | null; files: FileDto[] }
@@ -89,6 +90,7 @@ export interface ActivityItem { occurredAt: string; actorDisplayName: string | n
 
 /** confirm_registration, exclusion_request; Stage 2 paper work: awaiting_signatures, verify_scan, returned_for_correction. */
 export type ActionKind = 'confirm_registration' | 'exclusion_request' | 'awaiting_signatures' | 'verify_scan' | 'returned_for_correction'
+  | 'to_sign' | 'assigned_not_released' | 'route_not_final' | 'finalising_failed'   // Stage 3
 export interface ActionItem {
   kind: ActionKind; documentId: string; reference: string; title: string; createdAt: string
   requestId: string | null; reason: string | null; requestedByDisplayName: string | null; targetUserDisplayName: string | null
@@ -149,3 +151,43 @@ export interface AdminUserMembership { id: string; roleId: string; roleKey: stri
 export interface AdminUser { id: string; displayName: string; isActive: boolean; memberships: AdminUserMembership[] }
 export interface AdminAuditItem { id: number; occurredAt: string; actorUserId: string | null; actorDisplayName: string | null; eventType: string; summary: Record<string, unknown>; correlationId: string }
 export interface AdminAuditPage { items: AdminAuditItem[]; total: number; page: number; pageSize: number }
+
+// ---- Stage 3: electronic signing (RouteEndpoints, SigningEndpoints) ----
+export type RouteMode = 'Ordered' | 'AnyOrder' | 'Manual'
+export type AssignmentStatus = 'Assigned' | 'Signed' | 'Paused' | 'Removed' | 'Replaced' | 'HandedOver' | 'Returned' | 'Rejected'
+export type AssignmentState = 'signed' | 'to_sign' | 'waiting' | 'paused' | 'returned' | 'removed' | 'replaced' | 'handed_over' | 'rejected'
+/** Fractions (0-1) of the visible page, origin top-left; page is 1-based. */
+export interface FieldBox { page: number; x: number; y: number; w: number; h: number }
+export interface FieldDto extends FieldBox { confirmed: boolean }
+export interface AssignmentDto {
+  id: string; userId: string; displayName: string; required: boolean; status: AssignmentStatus; state: AssignmentState; field: FieldDto | null
+  signedAt: string | null; changeReason: string | null; handedOverFromDisplayName: string | null; replacedByDisplayName: string | null
+}
+export interface StageDto { id: string; order: number; name: string | null; released: boolean; releasedAt: string | null; assignments: AssignmentDto[] }
+export interface RevisionDto {
+  id: string; number: number; versionId: string; versionNumber: number; manifestSha256: string | null; basePdfFileId: string | null; basePdfSha256: string | null
+  pageCount: number | null; mode: RouteMode; isFinal: boolean; open: boolean; closedAt: string | null; closedReason: string | null
+  concurrencyToken: number; allCurrentSigned: boolean; stages: StageDto[]
+}
+export interface MyAssignmentDto { id: string; canSign: boolean; signBlockedReason: string | null; canHandOver: boolean; canReject: boolean; canReturn: boolean }
+export interface RoutePermissions { canEdit: boolean; canSuggest: boolean; canRelease: boolean; canFinalise: boolean; canReturn: boolean; canResume: boolean; canStartNewRevision: boolean }
+export interface RouteView {
+  status: DocumentStatus; signatureMethod: SignatureMethod; current: RevisionDto | null; history: RevisionDto[]
+  myAssignment: MyAssignmentDto | null; permissions: RoutePermissions
+}
+export interface RouteStageInput { name?: string; signers: { userId: string; required: boolean }[] }
+export interface PutRouteRequest { mode: RouteMode; isFinal: boolean; stages: RouteStageInput[]; expectedVersion?: number }
+/** aspect = pad width / height; strokes = lists of [x, y] in 0-1 of the pad. */
+export interface Strokes { aspect: number; strokes: [number, number][][] }
+export interface SignRequest {
+  assignmentId: string; versionId: string; revisionId: string; manifestSha256: string; strokes?: Strokes; useStored: boolean
+  intentConfirmed: boolean; intentLanguage: 'en' | 'th'
+}
+export interface SignedDto { evidenceId: string; signedAt: string; evidenceSha256: string; status: DocumentStatus; replayed: boolean }
+export interface StoredSignatureDto { hasSignature: boolean; strokes: Strokes | null; createdAt: string | null }
+export interface EvidenceDto {
+  id: string; assignmentId: string; signerId: string; signerDisplayName: string; signedAt: string; versionId: string; versionNumber: number; revisionNumber: number
+  stage: number; source: 'Drawn' | 'Stored'; intentText: string; authMethod: string; authTime: string; evidenceSha256: string; strokes: Strokes
+  field: FieldDto | null; handedOverFromDisplayName: string | null
+}
+export interface EvidenceList { items: EvidenceDto[]; chainIntact: boolean }

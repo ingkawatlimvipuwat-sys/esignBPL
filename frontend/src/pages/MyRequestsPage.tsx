@@ -57,6 +57,7 @@ export default function MyRequestsPage() {
                         <span className="muted">
                           {th ? d.departmentNameTh : d.departmentNameEn} · {t('myRequests.createdOn', { date: formatDateTime(d.createdAt, currentLang()) })}
                         </span>
+                        {data.waitingOn?.[d.id]?.length ? <span className="muted">{t('myRequests.waitingOn', { names: data.waitingOn[d.id].join(', ') })}</span> : null}
                       </div>
                     </li>
                   ))}

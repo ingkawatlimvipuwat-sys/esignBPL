@@ -9,15 +9,17 @@ import { EmptyState } from '../components/EmptyState'
 import { formatDateTime } from '../i18n/format'
 import { currentLang } from '../i18n'
 
-type TabId = 'confirm' | 'verify' | 'paper' | 'exclusion'
+type TabId = 'sign' | 'confirm' | 'verify' | 'paper' | 'exclusion'
 const TABS: { id: TabId; kinds: ActionKind[]; labelKey: string }[] = [
+  { id: 'sign', kinds: ['to_sign', 'assigned_not_released'], labelKey: 'myActions.toSign' },
   { id: 'confirm', kinds: ['confirm_registration'], labelKey: 'myActions.toConfirm' },
   { id: 'verify', kinds: ['verify_scan'], labelKey: 'myActions.toVerify' },
-  { id: 'paper', kinds: ['returned_for_correction', 'awaiting_signatures'], labelKey: 'myActions.paperWaiting' },
+  { id: 'paper', kinds: ['finalising_failed', 'route_not_final', 'returned_for_correction', 'awaiting_signatures'], labelKey: 'myActions.paperWaiting' },
   { id: 'exclusion', kinds: ['exclusion_request'], labelKey: 'myActions.exclusionRequests' },
 ]
 const META: Partial<Record<ActionKind, string>> = {
   verify_scan: 'myActions.verifyMeta', awaiting_signatures: 'myActions.awaitingMeta', returned_for_correction: 'myActions.returnedMeta',
+  to_sign: 'myActions.toSignMeta', assigned_not_released: 'myActions.notYetMeta', route_not_final: 'myActions.notFinalMeta', finalising_failed: 'myActions.finalisingFailedMeta',
 }
 
 function ActionRow({ item }: { item: ActionItem }) {
@@ -26,6 +28,7 @@ function ActionRow({ item }: { item: ActionItem }) {
   const meta = META[item.kind]
   if (meta) {
     const verify = item.kind === 'verify_scan'
+    const toSign = item.kind === 'to_sign'
     return (
       <li className="row row-plain">
         <div className="row-main">
@@ -33,8 +36,9 @@ function ActionRow({ item }: { item: ActionItem }) {
           <Link className="row-title" to={`/documents/${item.documentId}`}>{item.title}</Link>
           <span className="muted">{t(meta, { when: formatDateTime(item.createdAt, currentLang()) })}</span>
         </div>
-        <Link className={verify ? 'btn btn-primary' : 'btn btn-secondary'} to={verify ? `/documents/${item.documentId}/verify` : `/documents/${item.documentId}`}>
-          {t(verify ? 'actions.verifyScan' : 'actions.openDocument')}
+        <Link className={verify || toSign ? 'btn btn-primary' : 'btn btn-secondary'}
+          to={verify ? `/documents/${item.documentId}/verify` : toSign ? `/documents/${item.documentId}/sign` : `/documents/${item.documentId}`}>
+          {t(verify ? 'actions.verifyScan' : toSign ? 'actions.readAndSign' : 'actions.openDocument')}
         </Link>
       </li>
     )
@@ -64,7 +68,7 @@ export default function MyActionsPage() {
   const [chosen, setChosen] = useState<TabId | null>(null)
   const count = (id: TabId) => (data?.items ?? []).filter((i) => TABS.find((x) => x.id === id)!.kinds.includes(i.kind)).length
   // Open on the first tab that has work, until the person picks one.
-  const tab: TabId = chosen ?? TABS.find((x) => count(x.id) > 0)?.id ?? 'confirm'
+  const tab: TabId = chosen ?? TABS.find((x) => count(x.id) > 0)?.id ?? 'sign'
 
   return (
     <>

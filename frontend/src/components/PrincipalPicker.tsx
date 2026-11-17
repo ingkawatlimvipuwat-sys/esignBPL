@@ -34,7 +34,9 @@ export function PrincipalPicker({ label, kinds, value, onChange }: {
   return (
     <div className="field picker">
       <label htmlFor={`${id}-q`}>{label}</label>
+      {/* Enter must not submit a surrounding form (the picker is used inside the confirm panel). */}
       <input id={`${id}-q`} type="search" autoComplete="off" value={text} onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }}
         aria-describedby={`${id}-h`} />
       <span id={`${id}-h`} className="muted">{t('picker.hint')}</span>
       <div aria-live="polite">

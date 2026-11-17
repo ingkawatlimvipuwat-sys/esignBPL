@@ -93,7 +93,7 @@ public class SessionApiTests(ApiFactory api) : IClassFixture<ApiFactory>, IDispo
         page.Content.Headers.ContentType!.MediaType.ShouldBe("text/html");
         (await page.Content.ReadAsStringAsync(Ct)).ShouldContain("id=root");
         var csp = page.Headers.GetValues("Content-Security-Policy").Single();
-        csp.ShouldBe("default-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+        csp.ShouldBe("default-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
         page.Headers.GetValues("X-Frame-Options").Single().ShouldBe("DENY");
         page.Headers.GetValues("Referrer-Policy").Single().ShouldBe("no-referrer");
 

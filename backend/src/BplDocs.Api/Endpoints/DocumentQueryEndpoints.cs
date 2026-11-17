@@ -61,7 +61,17 @@ public static class DocumentQueryEndpoints
             if (error is not null) return error;
             var notFinished = await mine.CountAsync(d => NotFinished.Contains(d.Status), ct);
             var all = await mine.CountAsync(ct);
-            return Results.Ok(new MyRequestsPage(page!.Items, page.Total, page.Page, page.PageSize, new RequestCounts(notFinished, all - notFinished, all)));
+            // Stage 3: for documents being signed, whose signature is awaited right now (their stage is open).
+            var signing = page!.Items.Where(i => i.Status == DocumentStatus.InProgress).Select(i => i.Id).ToList();
+            var waiting = signing.Count == 0 ? [] : await (from a in db.SignatoryAssignments.AsNoTracking()
+                                                           join st in db.RouteStages.AsNoTracking() on a.StageId equals st.Id
+                                                           join r in db.WorkflowRevisions.AsNoTracking() on a.RevisionId equals r.Id
+                                                           join u in db.Users.AsNoTracking() on a.UserId equals u.Id
+                                                           where signing.Contains(a.DocumentId) && a.Status == AssignmentStatus.Assigned && st.ReleasedAt != null && r.ClosedAt == null
+                                                           orderby st.Order, a.CreatedAt
+                                                           select new { a.DocumentId, u.DisplayName }).ToListAsync(ct);
+            return Results.Ok(new MyRequestsPage(page.Items, page.Total, page.Page, page.PageSize, new RequestCounts(notFinished, all - notFinished, all),
+                waiting.GroupBy(w => w.DocumentId).ToDictionary(g => g.Key, g => g.Select(w => w.DisplayName).ToList())));
         });
 
         g.MapGet("/my/actions", async (HttpContext c, BplDocsDbContext db, CancellationToken ct) =>
@@ -86,7 +96,7 @@ public static class DocumentQueryEndpoints
          DocumentStatus.InProgress, DocumentStatus.Finalising];
     /// notFinished = NotFinished statuses; finished = everything else. Counts ignore the status filter.
     public sealed record RequestCounts(int NotFinished, int Finished, int All);
-    public sealed record MyRequestsPage(List<DocumentListItem> Items, int Total, int Page, int PageSize, RequestCounts Counts);
+    public sealed record MyRequestsPage(List<DocumentListItem> Items, int Total, int Page, int PageSize, RequestCounts Counts, Dictionary<Guid, List<string>> WaitingOn);
 
     private static IResult ToResult((DocumentPage? Page, IResult? Error) r) => r.Error ?? Results.Ok(r.Page);
 

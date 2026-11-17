@@ -31,7 +31,11 @@ function qs(f: object): string {
 export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => api<Me>('/me'), retry: false })
 export const useDocuments = (filter: DocumentFilter) =>
   useQuery({ queryKey: keys.documents(filter), queryFn: () => api<DocumentPage>(`/documents${qs(filter)}`), placeholderData: keepPreviousData })
-export const useDocument = (id: string) => useQuery({ queryKey: keys.document(id), queryFn: () => api<DocumentDetail>(`/documents/${id}`), retry: false })
+export const useDocument = (id: string) => useQuery({
+  queryKey: keys.document(id), queryFn: () => api<DocumentDetail>(`/documents/${id}`), retry: false,
+  // While the final PDF is being made, look again every few seconds so "Completed" appears by itself.
+  refetchInterval: (q) => (q.state.data?.status === 'Finalising' ? 3000 : false),
+})
 export const useActivity = (id: string) => useQuery({ queryKey: keys.activity(id), queryFn: () => api<ActivityItem[]>(`/documents/${id}/activity`) })
 export const useAccess = (id: string) => useQuery({ queryKey: keys.access(id), queryFn: () => api<AccessView>(`/documents/${id}/access`) })
 export const useEffectiveViewers = (id: string, enabled: boolean) =>

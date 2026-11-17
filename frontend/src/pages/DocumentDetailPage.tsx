@@ -15,6 +15,8 @@ import { errorMessage } from '../lib/errors'
 import { AccessPanel } from './AccessPanel'
 import NotFoundPage from './NotFoundPage'
 import { PaperPanel, SignersEditor } from './PaperPanel'
+import { RouteDraft, RoutePanel } from './RoutePanel'
+import { useRoute } from '../api/signing'
 
 const CLASSIFICATIONS: Classification[] = ['GeneralInternal', 'DepartmentRestricted', 'Confidential', 'HighlyRestricted']
 type Tab = 'details' | 'activity' | 'versions' | 'access'
@@ -111,6 +113,7 @@ function VersionsTab({ d }: { d: DocumentDetail }) {
               <li key={f.id} className="file">
                 <FileText aria-hidden="true" size={16} />
                 <span className="wrap-any">{f.originalFilename}</span>
+                {f.role !== 'BasePdf' && <span className="chip chip-type">{t(`detail.fileRole.${f.role}`)}</span>}
                 <span className="muted num">{sizeText(f.sizeBytes)}{f.pageCount ? ` · ${t('detail.pages', { count: f.pageCount })}` : ''}</span>
                 <span className="muted">{f.hasExtractableText ? t('detail.textYes') : t('detail.textNo')}</span>
                 <code title={f.sha256 ?? undefined}>{shortHash(f.sha256)}</code>
@@ -175,6 +178,8 @@ function ConfirmPanel({ d }: { d: DocumentDetail }) {
   const choose = !alreadySigned && d.typeElectronicSigningEligible
   const [method, setMethod] = useState<'Electronic' | 'Physical' | null>(null)
   const [methodMissing, setMethodMissing] = useState(false)
+  const route = useRoute(d.id, choose)
+  const suggested = !!route.data?.current   // the creator proposed signers for electronic signing; the admin still chooses (D-034: no default)
   function submit(e: FormEvent) {
     e.preventDefault()
     if (choose && !method) { setMethodMissing(true); return }
@@ -207,6 +212,7 @@ function ConfirmPanel({ d }: { d: DocumentDetail }) {
             </label>
           ))}
           <p id="confirm-method-note" className="muted">{t('detail.methodNote')}</p>
+          {suggested && method !== 'Electronic' && <p className="muted">{t('detail.routeSuggested')}</p>}
           {methodMissing && <span id="confirm-method-err" className="field-error">{t('detail.methodRequired')}</span>}
         </fieldset>
       ) : (
@@ -216,6 +222,7 @@ function ConfirmPanel({ d }: { d: DocumentDetail }) {
         </div>
       )}
       {!alreadySigned && (method === 'Physical' || !choose) && <SignersEditor docId={d.id} canEdit help={t('paper.needSigners')} />}
+      {choose && method === 'Electronic' && route.data && <RouteDraft d={d} route={route.data} />}
       {changingOwner
         ? <PrincipalPicker label={t('detail.owner')} kinds={['User']} value={owner} onChange={setOwner} />
         : (
@@ -254,6 +261,11 @@ export default function DocumentDetailPage() {
   const latest = d.versions.reduce<VersionDto | undefined>((m, v) => (!m || v.number > m.number ? v : m), undefined)
   const file = latest?.files.find((f) => f.role === 'BasePdf') ?? latest?.files[0]
   const paper = d.signatureMethod === 'Physical' || d.signatureMethod === 'AlreadySigned' || (d.status === 'Draft' && !d.permissions.canConfirm)
+  const electronic = d.signatureMethod === 'Electronic' && d.status !== 'Draft' && d.status !== 'Registered'
+  // The creator of a draft whose type allows e-signing may also suggest electronic signers (the admin decides at confirmation).
+  const suggest = d.status === 'Draft' && d.typeElectronicSigningEligible && !d.permissions.canConfirm && d.signatureMethod !== 'AlreadySigned'
+  const finals = latest?.files.filter((f) => f.role === 'FinalPdf') ?? []
+  const signedPdf = d.status === 'Completed' ? finals[finals.length - 1] : undefined
 
   return (
     <>
@@ -273,7 +285,7 @@ export default function DocumentDetailPage() {
         <h1 className="wrap-any">{d.title}</h1>
         <p className="muted">{d.reference} · {th ? d.departmentNameTh : d.departmentNameEn}</p>
         <div className="doc-actions">
-          {file && <a className="btn btn-secondary" href={fileUrl(d.id, file.id, 'attachment')} download><Download aria-hidden="true" size={16} />{t('detail.download')}</a>}
+          {file && <a className="btn btn-secondary" href={fileUrl(d.id, file.id, 'attachment')} download><Download aria-hidden="true" size={16} />{t(signedPdf ? 'detail.downloadOriginal' : 'detail.download')}</a>}
           {d.permissions.canAddVersion && (
             <button type="button" className="btn btn-secondary" aria-expanded={adding} onClick={() => setAdding((v) => !v)}><FilePlus2 aria-hidden="true" size={16} />{t('detail.addVersion')}</button>
           )}
@@ -282,12 +294,15 @@ export default function DocumentDetailPage() {
 
       {d.permissions.canConfirm && d.status === 'Draft' && <ConfirmPanel d={d} />}
       {paper && <PaperPanel d={d} />}
+      {electronic && <RoutePanel d={d} />}
+      {suggest && <details className="suggest-route"><summary>{t('route.suggest')}</summary><RoutePanel d={d} /></details>}
       {adding && d.permissions.canAddVersion && <AddVersionPanel d={d} />}
 
       <div className="doc-body">
         <section className="preview" aria-label={t('detail.preview')}>
+          {signedPdf && <p className="muted">{t('detail.previewSigned')}</p>}
           {file ? (
-            <object type="application/pdf" data={fileUrl(d.id, file.id, 'inline')} aria-label={t('detail.previewOf', { title: d.title })}>
+            <object type="application/pdf" data={fileUrl(d.id, (signedPdf ?? file).id, 'inline')} aria-label={t('detail.previewOf', { title: d.title })}>
               <div className="preview-fallback">
                 <p>{t('detail.previewFallback')}</p>
                 <a className="btn btn-primary" href={fileUrl(d.id, file.id, 'attachment')} download>{t('detail.download')}</a>

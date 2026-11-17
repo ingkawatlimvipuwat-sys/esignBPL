@@ -70,7 +70,7 @@ if (!app.Environment.IsDevelopment())
             if (ctx.Response.ContentType?.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) == true)
             {
                 var h = ctx.Response.Headers;
-                h.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+                h.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
                 h.XFrameOptions = "DENY";
                 h["Referrer-Policy"] = "no-referrer";
             }
