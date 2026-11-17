@@ -273,6 +273,27 @@ Endpoints and gates (`backend/src/BplDocs.Api/Endpoints/Admin*.cs`, `AdminSuppor
 
 Denials for MD, VP, creator and unrelated actors on the admin endpoints are policy only: no test calls `/admin/*` as those actors, apart from the department-admin and tech-admin cases listed above.
 
+## Stage 3: electronic signing (route and signing actions)
+
+Policy: `DocumentAccessPolicy` (`CanEditRoute`, `CanReleaseStage`, `CanReplaceSigner`, `CanFinaliseRoute`, `CanResume`, `CanSuggestRoute`, `CanSign`, `CanReject`, `CanHandOver`, `CanReturn`) plus `RouteRules` (which place, whether its stage is open). "Route admin" = department admin of the document's department, or records administrator who can view it. Everything below also needs view; exclusion and a disabled account always win; non-viewers get the neutral 404.
+
+| Action | MD | VP | Dept admin (own dept) | Records admin with view | Creator | Signer on the route | Other viewer | Tests |
+|---|---|---|---|---|---|---|---|---|
+| See the route (`GET /route`, `GET /signatures`) | yes | yes unless excluded | yes | yes | yes | yes | yes | `RouteApiTests.Admin_builds_a_route...`, `Non_viewers_get_the_neutral_404...` |
+| Suggest signers in a draft (`PUT /route`) | no | no | yes | yes | yes (draft only) | no | no | `RouteApiTests.Creator_may_suggest...`, `Others_cannot_build_a_route`, `ElectronicPolicyTests.Creator_may_suggest_signers_only_while_draft` |
+| Place signature spots | no | no | yes | yes | no | no | no | `RouteApiTests.Creator_may_suggest...` (403), `Spots_must_lie_inside_an_existing_page` |
+| Add / replace / remove a signer, open a stage, mark final, new signing round | no | no | yes | yes | no | no | no | `ElectronicPolicyTests.Route_administration_matrix`; `RouteApiTests.Late_addition...`, `Admin_replaces...`, `Removing_a_signer...`, `Manual_mode...`; `FinalisationTests.Adding_a_signer_after_completion...` |
+| Sign | only own open place | only own open place | only own open place | only own open place | only own open place | yes, own place, stage open, spot placed, content current, identity fresh | no | `SigningApiTests` (all), `ElectronicPolicyTests.Seeing_everything_is_not_a_right_to_sign`, `Stage3GateTests.Gate_2` |
+| Return for correction | no | no | yes | yes | no | yes, before signing | no | `CorrectionApiTests.Who_may_return` |
+| Reject | no | no | no | no | no | yes, before signing | no | `CorrectionApiTests.Reject_is_final...` |
+| Hand over own place | no | no | no | no | no | yes, before signing, not paused | no | `HandOverAndExclusionApiTests` |
+| Continue after a return (`/resume`) | no | no | yes | yes | no | no | no | `CorrectionApiTests.Resume_without_a_content_change...` |
+| Upload a corrected version | no | no | yes | no (D-038) | yes | no | no | `CorrectionApiTests.Corrected_content_needs_fresh_signatures...` (admin); creator path is policy only |
+| Exclude a person who is on the route | refused (409) unless removed in the same step | same | may remove-and-exclude | may remove-and-exclude | n/a | n/a | n/a | `HandOverAndExclusionApiTests.Excluding_a_person_on_the_route...`, `Only_route_admins...` |
+| Own saved signature (`/me/signature`) | self | self | self | self | self | self | self | `SigningApiTests.Saved_signature_can_be_stored_used_replaced_and_removed` |
+
+"MD" and "VP" columns assume the person holds no place on the route; when they do, the "Signer" column applies to them like anyone else. Not tested at the API: a records administrator running a route (policy test only); the creator uploading the corrected version after a return.
+
 ## Known gaps in the matrix (no test today)
 
 1. Dept admin of another department calling an access endpoint, an exclusion-request endpoint, or the activity endpoint (rule is the same predicate that is tested for view and add-version).

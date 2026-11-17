@@ -1,10 +1,10 @@
 # BPL eSign — internal document register and signing
 
-Status: Stage 0–1 (foundations and central register) and Stage 2 (paper signing: expected signers, cover sheet with reference QR, signed-scan upload, verification, return for correction, paper custody, historical import) implemented and verified locally. **Not production-ready**; see "Status" below.
+Status: Stage 0–1 (foundations and central register), Stage 2 (paper signing) and Stage 3 (electronic signing: signing routes in stages, signature spots on the page, signing on phone/tablet/computer, return / reject / hand over, final PDF with an evidence page) implemented and verified locally with synthetic data. **Not production-ready**; see "Status" below.
 
 - Requirements: `docs/design/DOCUMENT-MANAGEMENT-DESIGN.md`
 - UI spec: `docs/superpowers/specs/2026-11-03-document-management-ui-design.md`
-- Plans: `docs/superpowers/plans/2026-11-03-stage-0-1-register.md`, `docs/superpowers/plans/2026-11-04-stage-2-physical.md`
+- Plans: `docs/superpowers/plans/2026-11-03-stage-0-1-register.md`, `docs/superpowers/plans/2026-11-04-stage-2-physical.md`, `docs/superpowers/plans/2026-11-04-stage-3-electronic.md`
 - Decisions: `docs/DECISIONS.md`
 
 ## Status
@@ -16,12 +16,13 @@ Everything below runs on a developer machine with synthetic data. Verified at th
 | What | Command | Result |
 |---|---|---|
 | Backend build, warnings as errors | `cd backend && dotnet build -nologo -warnaserror` | 0 warnings, 0 errors |
-| Backend tests (domain policy matrix, PostgreSQL integration, API, storage, uploads) | `cd backend && dotnet test` | 316 passed, 0 failed (2026-11-04) |
-| Frontend types, component tests, production build | `cd frontend && npm ci && npm run typecheck && npm test && npm run build` | typecheck clean; 70 component tests passed (15 files); build succeeded (2026-11-04) |
-| End-to-end in Chromium: Stage 1 (register, confirm, exclude a VP, share, download) and Stage 2 (signers, cover sheet QR, scan, return, corrected scan, verify, QR access) | `cd frontend && npx playwright test` | 2 passed (2026-11-04) |
+| Backend tests (domain policy matrix, PostgreSQL integration, API, storage, uploads) | `cd backend && dotnet test` | 485 passed, 0 failed (2026-11-17) |
+| Frontend types, component tests, production build | `cd frontend && npm ci && npm run typecheck && npm test && npm run build` | typecheck clean; 93 tests passed (19 files); build succeeded (2026-11-17) |
+| End-to-end in Chromium: Stage 1 (register, confirm, exclude a VP, share, download), Stage 2 (paper signing) and Stage 3 (route, signing on a phone-sized screen, lost connection, return, correction, re-sign, completion) | `cd frontend && npx playwright test --trace off` | 3 passed (2026-11-17; one earlier run had a single unexplained failure in the Stage 2 scenario) |
+| Built app under the production Content-Security-Policy (document viewer, signature spots) | `cd frontend && npm run build && npx playwright test --config playwright.csp.config.ts` | 1 passed (2026-11-17) |
 | Backup and verified restore (database + files, SHA-256 per file) | `scripts/backup.sh`, `scripts/restore-verify.sh` | `docs/operations/BACKUP-RESTORE.md` has the real output, including the corruption negative test |
 
-What exists: synthetic identities and switcher, central authorization (MD, VP, exclusions, grants, department and records administration), versioned immutable PDF storage with a recoverable upload protocol, metadata and text search, access management with exclusion requests, append-only audit history, Thai/English UI, admin screens.
+What exists: synthetic identities and switcher, central authorization (MD, VP, exclusions, grants, department and records administration), versioned immutable PDF storage with a recoverable upload protocol, metadata and text search, access management with exclusion requests, append-only audit history, Thai/English UI, admin screens, paper signing (Stage 2) and electronic signing (Stage 3).
 
 Enforcement and evidence: `docs/PERMISSION-MATRIX.md` (actors x actions with the proving tests), `docs/THREAT-MODEL.md`, `docs/INVARIANTS.md` (handoff section 8 with runnable commands), `docs/DECISIONS.md`.
 
@@ -43,7 +44,8 @@ Enforcement and evidence: `docs/PERMISSION-MATRIX.md` (actors x actions with the
 - Production database roles: separate migration owner and a runtime role limited to INSERT/SELECT on `audit_events` (D-009), independent evidence copies for tamper detection, operator access controls.
 - Scheduling and alerting for the upload reconciler (implemented and tested but not run by anything yet, D-030).
 - Sponsor decisions in handoff section 12: who may change exclusions and assign the MD role, classification effects, secretary role, retention.
-- Not built yet: physical-signature verification (Stage 2), electronic signing (Stage 3), notifications, machine clients, OCR.
+- Not built yet: notifications, machine clients, OCR, a certificate seal on the final signed PDF.
+- Electronic signing (Stage 3): identity confirmation is simulated in development and untested with a real identity provider or MFA (D-042); real phones, tablets and the VPN are untested (`docs/operations/DEVICE-TEST-CHECKLIST.md`); signature records are detectable-if-edited but not protected against a database administrator (`docs/THREAT-MODEL.md`); Thai wording needs a native review.
 
 ### Not production-ready
 

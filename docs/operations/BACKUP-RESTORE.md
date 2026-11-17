@@ -96,3 +96,7 @@ su postgres -c "dropdb bpldocs_restore_<epoch>"; rm -rf <dir printed in the summ
 - RTO and RPO. Backup frequency, retention, off-site copies and restore time targets are owned by IT (handoff section 11).
 - Identity provider and application configuration recovery (IT-owned).
 - Restore of a database much larger than the synthetic dataset.
+
+## Re-run with Stage 3 data (2026-11-17)
+
+`scripts/backup.sh bpldocs_dev .data/storage <out>` then `scripts/restore-verify.sh <out>/<timestamp>` on the development database after the Stage 3 browser tests: `db.dump: OK`, `storage.tar: OK`, `files_checked=44 files_ok=yes audit_events=471 users_without_identity=0`. In the restored database: 26 signature records, 12 final PDF / evidence files, 18 routes, both `signature_evidence_no_*` triggers present, and an `UPDATE signature_evidence` was refused by the trigger. Synthetic data only.

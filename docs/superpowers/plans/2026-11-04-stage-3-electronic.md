@@ -2,7 +2,7 @@
 
 > **For agentic workers:** build inline, task by task, test first (write the test, see it fail, implement, see it pass), commit per task, push every 2–3 tasks. Do not spawn subagents unless the product owner asks (docs/HANDOFF.md). Steps use checkbox (`- [ ]`) syntax.
 
-**Status:** reviewed by the product owner 2026-11-04 (answers D-039: Q1 **exact spots**, Q2 default, Q3 **signer may also hand over**, Q4 default). Nothing here is built. IT/policy dependencies **[IT1]–[IT3]** keep their stated defaults until IT answers.
+**Status: built 2026-11-16/17** (all tasks; as-built differences and defaults are D-040, D-041, D-042; gate 7 is a manual checklist not yet run). Originally reviewed by the product owner 2026-11-04 (answers D-039: Q1 **exact spots**, Q2 default, Q3 **signer may also hand over**, Q4 default). IT/policy dependencies **[IT1]–[IT3]** keep their stated defaults until IT answers.
 
 **Goal:** an internal memo or report whose type allows e-signing (D-034) can be routed to the right people in stages, signed on a phone, tablet or computer with a finger, pen or mouse, returned for correction or rejected, and completed into a final PDF with an evidence record, without ever showing "signed" or "completed" before the server has durably recorded it.
 
@@ -127,65 +127,65 @@ Excluding a person who holds an active assignment: 409 `active_signatory` with a
 - [x] (recorded as D-040) Record the result and the chosen library as D-039 (PdfPig, or PDFsharp 6.2.4 MIT if PdfPig fails on Thai or merging). No production code.
 
 ### Task 2 — Domain: route and workflow rules (pure)
-- [ ] `ElectronicWorkflowTests`: every allowed transition above; release rules for Ordered/AnyOrder/Manual; completion only when final + all required active assignments on the current revision/version are signed; MD/VP with no assignment cannot sign; unreleased assignment cannot sign (gate 2); paused assignments cannot sign; replaced/removed ones cannot sign.
-- [ ] `EvidenceHasherTests`: canonical serialisation, previous-hash chaining, deterministic output.
-- [ ] `StrokeRulesTests`: limits, coordinate bounds, empty signature refused.
+- [x] `ElectronicWorkflowTests`: every allowed transition above; release rules for Ordered/AnyOrder/Manual; completion only when final + all required active assignments on the current revision/version are signed; MD/VP with no assignment cannot sign; unreleased assignment cannot sign (gate 2); paused assignments cannot sign; replaced/removed ones cannot sign.
+- [x] `EvidenceHasherTests`: canonical serialisation, previous-hash chaining, deterministic output.
+- [x] `StrokeRulesTests`: limits, coordinate bounds, empty signature refused.
 
 ### Task 3 — Policy: signatory visibility and action rights
-- [ ] Active assignments make the user a signatory in `DocumentAccessFacts`; exclusions still win; SQL `VisibleTo` and `VisibilityParityTests` extended (I1).
-- [ ] `CanEditRoute`, `CanReleaseStage`, `CanSign(assignment)`, `CanReturn`, `CanReject`, `CanReplaceSigner`, `CanFinaliseRoute` with matrix tests for MD, VP, excluded VP, dept admin, creator, assigned signer, unrelated employee, disabled user.
+- [x] Active assignments make the user a signatory in `DocumentAccessFacts`; exclusions still win; SQL `VisibleTo` and `VisibilityParityTests` extended (I1).
+- [x] `CanEditRoute`, `CanReleaseStage`, `CanSign(assignment)`, `CanReturn`, `CanReject`, `CanReplaceSigner`, `CanFinaliseRoute` with matrix tests for MD, VP, excluded VP, dept admin, creator, assigned signer, unrelated employee, disabled user.
 
 ### Task 4 — Persistence: migration `Stage3Electronic`
-- [ ] Tables, partial unique indexes (one open revision per document; one active assignment per user per revision; one evidence per assignment), append-only trigger on `signature_evidence`, check constraints; restore doc updated.
+- [x] Tables, partial unique indexes (one open revision per document; one active assignment per user per revision; one evidence per assignment), append-only trigger on `signature_evidence`, check constraints; restore doc updated.
 
 ### Task 5 — Route API (build, edit, release, late addition, replace, finalise)
-- [ ] Tests for every endpoint and error above, including excluded person refused, late addition on Completed → `new_revision_required`, replacement audited, Manual release by admin only, route edits racing with signing (409 `concurrency`).
+- [x] Tests for every endpoint and error above, including excluded person refused, late addition on Completed → `new_revision_required`, replacement audited, Manual release by admin only, route edits racing with signing (409 `concurrency`).
 
 ### Task 6 — Confirm & release for Electronic
-- [ ] Electronic confirm requires a route; releases per mode; outbox `StageReleased`.
+- [x] Electronic confirm requires a route; releases per mode; outbox `StageReleased`.
 
 ### Task 7 — Signing transaction  *(needs [IT1] default)*
-- [ ] Tests: happy path; idempotent replay returns the same evidence; different body with same key → 409; stale version / changed manifest → 409 `stale_version`, nothing recorded (gate 4); unreleased → 409 (gate 2, including the MD); missing/old identity confirmation → 401 `reauthentication_required`; intent not ticked → 422; two same-stage signers in parallel both succeed (gate 1, run concurrently against PostgreSQL); stage released automatically after the last required signature (Ordered); evidence hash chain intact; audit `signature.recorded`, outbox `SignatureRecorded`.
-- [ ] Dev identity confirmation: `POST /dev/reauth` sets a fresh `auth_time` claim (Development only, same three guards as D-031); production path reads `auth_time` from the OIDC ticket and challenges with `max_age=300`.
+- [x] Tests: happy path; idempotent replay returns the same evidence; different body with same key → 409; stale version / changed manifest → 409 `stale_version`, nothing recorded (gate 4); unreleased → 409 (gate 2, including the MD); missing/old identity confirmation → 401 `reauthentication_required`; intent not ticked → 422; two same-stage signers in parallel both succeed (gate 1, run concurrently against PostgreSQL); stage released automatically after the last required signature (Ordered); evidence hash chain intact; audit `signature.recorded`, outbox `SignatureRecorded`.
+- [x] Dev identity confirmation: `POST /dev/reauth` sets a fresh `auth_time` claim (Development only, same three guards as D-031); production path reads `auth_time` from the OIDC ticket and challenges with `max_age=300`.
 
 ### Task 8 — Return, reject, resume, correction with fresh signatures
-- [ ] Tests: return pauses outstanding assignments; new content version closes the revision and opens a new one for the new version with fresh assignments (gate 5); old evidence stays on the old version and appears in Versions; reject is final; resume without change keeps valid signatures.
+- [x] Tests: return pauses outstanding assignments; new content version closes the revision and opens a new one for the new version with fresh assignments (gate 5); old evidence stays on the old version and appears in Versions; reject is final; resume without change keeps valid signatures.
 
 ### Task 9 — Page viewer with pdf.js
-- [ ] Pin `pdfjs-dist` (exact version ≥ 2 weeks old, Apache-2.0 licence file), copy the worker to `public/` at build, `isEvalSupported: false`, no scripting, no annotations layer; CSP adds `worker-src 'self'` only; test that a PDF with JavaScript is still rejected at upload (D-010) and the viewer renders all pages on a phone viewport.
+- [x] Pin `pdfjs-dist` (exact version ≥ 2 weeks old, Apache-2.0 licence file), copy the worker to `public/` at build, `isEvalSupported: false`, no scripting, no annotations layer; CSP adds `worker-src 'self'` only; test that a PDF with JavaScript is still rejected at upload (D-010) and the viewer renders all pages on a phone viewport.
 
 ### Task 9b — Signature spots (placement)  *(Q1)*
-- [ ] Backend: field endpoint and validation; confirm/release refuse missing spots (409 `field_missing`); a new version copies spots as unconfirmed suggestions.
-- [ ] Frontend: in the route builder, "Place signature" per signer → tap the pdf.js page to drop a box, drag to move, handles to resize; keyboard alternative (page number + position presets); on the signer's screen their own spot is highlighted.
-- [ ] Tests: coordinates normalised to page size (rotation, crop box), boxes outside the page refused, phone and desktop placement give the same normalised result.
+- [x] Backend: field endpoint and validation; confirm/release refuse missing spots (409 `field_missing`); a new version copies spots as unconfirmed suggestions.
+- [x] Frontend: in the route builder, "Place signature" per signer → tap the pdf.js page to drop a box, drag to move, handles to resize; keyboard alternative (page number + position presets); on the signer's screen their own spot is highlighted.
+- [x] Tests: coordinates normalised to page size (rotation, crop box), boxes outside the page refused, phone and desktop placement give the same normalised result.
 
 ### Task 10 — Finalisation worker  *(library from Task 1)*
-- [ ] Background service consuming `FinalisationJob`: builds final PDF (signatures drawn in their spots on the original pages + evidence page) and evidence JSON, stores both through `IFileStore` (never overwrite), records hashes, then sets Completed in one transaction. Tests: worker crash between file write and commit → retried, no duplicate files accepted, document stays Finalising (I3); missing artifact never Completed (§11 "no completed record points at a missing artifact"); deterministic output for the same inputs.
+- [x] Background service consuming `FinalisationJob`: builds final PDF (signatures drawn in their spots on the original pages + evidence page) and evidence JSON, stores both through `IFileStore` (never overwrite), records hashes, then sets Completed in one transaction. Tests: worker crash between file write and commit → retried, no duplicate files accepted, document stays Finalising (I3); missing artifact never Completed (§11 "no completed record points at a missing artifact"); deterministic output for the same inputs.
 
 ### Task 11 — Signature pad and stored signature (frontend)
-- [ ] UI spec §6: pointer events relative to the pad, normalised points, no CSS rotation, rescale on orientation change, crop to ink bounds; works with mouse, finger, pen; Account › Signature (draw, replace, remove).
-- [ ] Tests: strokes normalised; rotation mid-signature rescales; empty pad keeps Next disabled.
+- [x] UI spec §6: pointer events relative to the pad, normalised points, no CSS rotation, rescale on orientation change, crop to ink bounds; works with mouse, finger, pen; Account › Signature (draw, replace, remove).
+- [x] Tests: strokes normalised; rotation mid-signature rescales; empty pad keeps Next disabled.
 
 ### Task 12 — Signing flow screens (2B/2C)
-- [ ] Read (all pages via Task 9) → Sign → pad (saved or new) → confirm sheet (document, version fingerprint, role/stage, preview, intent tick, identity notice) → sending ("Not signed until the server confirms") → result (server time; "Finalising" when applicable; network failure says not confirmed and retry is safe; stale version says nothing was signed and opens the new version). Return/Reject under "Other options".
-- [ ] Keep to one decision per screen (owner feedback 2026-11-04).
+- [x] Read (all pages via Task 9) → Sign → pad (saved or new) → confirm sheet (document, version fingerprint, role/stage, preview, intent tick, identity notice) → sending ("Not signed until the server confirms") → result (server time; "Finalising" when applicable; network failure says not confirmed and retry is safe; stale version says nothing was signed and opens the new version). Return/Reject under "Other options".
+- [x] Keep to one decision per screen (owner feedback 2026-11-04).
 
 ### Task 13 — Route tab, confirm-panel route builder, My actions, My requests
-- [ ] Route tab (stages, people, states, mode, "route not final" banner, Add signer, Finalise); confirm panel for Electronic shows the route builder inline (same pattern as paper signers); My actions "To sign" and "Not yet your turn"; My requests shows who has it now and what is missing.
+- [x] Route tab (stages, people, states, mode, "route not final" banner, Add signer, Finalise); confirm panel for Electronic shows the route builder inline (same pattern as paper signers); My actions "To sign" and "Not yet your turn"; My requests shows who has it now and what is missing.
 
 ### Task 13b — Hand over  *(Q3)*
-- [ ] Tests: signer hands over with reason; the new person gets the assignment (same stage and spot) and sees To sign; the original signer can no longer sign; excluded/duplicate/inactive targets refused; no handover after signing or while paused; handover shown in route, history and evidence page; nobody can hand over someone else's place.
-- [ ] UI: "Hand over" under Other options with a person picker and reason; one confirmation step.
+- [x] Tests: signer hands over with reason; the new person gets the assignment (same stage and spot) and sees To sign; the original signer can no longer sign; excluded/duplicate/inactive targets refused; no handover after signing or while paused; handover shown in route, history and evidence page; nobody can hand over someone else's place.
+- [x] UI: "Hand over" under Other options with a person picker and reason; one confirmation step.
 
 ### Task 14 — Excluded-signatory conflict and access changes during signing
-- [ ] Excluding an active signatory → 409 `active_signatory`; "Remove from route and exclude" is one transaction; permission change racing with signing (excluded between page load and Sign) → 404/403, nothing recorded.
+- [x] Excluding an active signatory → 409 `active_signatory`; "Remove from route and exclude" is one transaction; permission change racing with signing (excluded between page load and Sign) → 404/403, nothing recorded.
 
 ### Task 15 — Stage 3 gate test and e2e
-- [ ] `Stage3GateTests` for gates 1–6; Playwright: admin routes a memo (stage 1 one signer, stage 2 two parallel signers, final), signers sign on a phone viewport with the mouse-drawn pad, one returns, admin corrects, all re-sign, document finalises and completes; MD tries to sign an unreleased assignment and cannot; offline simulation during Sign shows "not confirmed" and the retry succeeds once.
-- [ ] Manual device checklist (gate 7) written into `docs/operations/DEVICE-TEST-CHECKLIST.md`: iPhone Safari, iPad + Pencil, Android + stylus, Windows pen, mouse; portrait/landscape; rotation mid-signature; VPN on mobile. Cannot be run from this environment.
+- [x] `Stage3GateTests` for gates 1–6; Playwright: admin routes a memo (stage 1 one signer, stage 2 two parallel signers, final), signers sign on a phone viewport with the mouse-drawn pad, one returns, admin corrects, all re-sign, document finalises and completes; MD tries to sign an unreleased assignment and cannot; offline simulation during Sign shows "not confirmed" and the retry succeeds once.
+- [x] Manual device checklist (gate 7) written into `docs/operations/DEVICE-TEST-CHECKLIST.md`: iPhone Safari, iPad + Pencil, Android + stylus, Windows pen, mouse; portrait/landscape; rotation mid-signature; VPN on mobile. Cannot be run from this environment.
 
 ### Task 16 — Docs and verification
-- [ ] DECISIONS (D-039 library, owner answers, IT defaults), PERMISSION-MATRIX (route and signing actions per actor), INVARIANTS (I2, I3, I6, I7 enforcement and tests), THREAT-MODEL (replayed signatures, stale content, privileged tampering of evidence, CSP change for pdf.js), HANDOFF; run all suites and record counts.
+- [x] DECISIONS (D-039 library, owner answers, IT defaults), PERMISSION-MATRIX (route and signing actions per actor), INVARIANTS (I2, I3, I6, I7 enforcement and tests), THREAT-MODEL (replayed signatures, stale content, privileged tampering of evidence, CSP change for pdf.js), HANDOFF; run all suites and record counts.
 
 ## Risks and limits to state honestly
 
