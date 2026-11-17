@@ -94,11 +94,13 @@ function AddForm({ documentId }: { documentId: string }) {
   const [warnings, setWarnings] = useState<string[]>([])
   const needReason = effect === 'Exclude' && reason.trim() === ''
 
-  function submit(e: FormEvent) {
-    e.preventDefault()
+  // Stage 3: a person on the signing route cannot simply be excluded; the server answers `active_signatory`.
+  const onRoute = add.error instanceof ApiError && add.error.type === 'active_signatory'
+  function submit(e?: FormEvent, removeFromRoute = false) {
+    e?.preventDefault()
     setSubmitted(true)
     if (!who || needReason) return
-    add.mutate({ principalKind: who.kind, principalId: who.id, effect, reason: reason.trim() || undefined }, {
+    add.mutate({ principalKind: who.kind, principalId: who.id, effect, reason: reason.trim() || undefined, ...(removeFromRoute ? { removeFromRoute: true } : {}) }, {
       onSuccess: (r: AccessAdded) => { setWarnings(r.warnings); setWho(null); setReason(''); setSubmitted(false) },
     })
   }
@@ -123,7 +125,11 @@ function AddForm({ documentId }: { documentId: string }) {
           aria-invalid={submitted && needReason ? true : undefined} aria-describedby={submitted && needReason ? 'access-reason-err' : undefined} />
         {submitted && needReason && <span id="access-reason-err" className="field-error">{t('access.errors.reasonRequired')}</span>}
       </div>
-      {errText && <div className="banner banner-error" role="alert">{errText}</div>}
+      {errText && (
+        <div className="banner banner-error" role="alert">{errText}
+          {onRoute && <> <button type="button" className="btn btn-secondary" disabled={add.isPending} onClick={() => submit(undefined, true)}>{t('access.removeAndExclude')}</button></>}
+        </div>
+      )}
       {warnings.includes('md_members_unaffected') && <div className="banner" role="status">{t('access.warnings.md_members_unaffected')}</div>}
       <div className="form-actions">
         <button type="submit" className="btn btn-primary" disabled={add.isPending}><UserPlus aria-hidden="true" size={16} />{t(effect === 'Grant' ? 'access.submitGrant' : 'access.submitExclude')}</button>

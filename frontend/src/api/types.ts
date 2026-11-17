@@ -104,7 +104,7 @@ export interface AccessEntryDto {
   createdBy: string; createdByDisplayName: string; createdAt: string
 }
 export interface AccessView { policy: PolicyItem[]; grants: AccessEntryDto[]; exclusions: AccessEntryDto[]; exclusionCount: number; canManage: boolean }
-export interface AddAccessRequest { principalKind: PrincipalKind; principalId: string; effect: AccessEffect; reason?: string }
+export interface AddAccessRequest { principalKind: PrincipalKind; principalId: string; effect: AccessEffect; reason?: string; removeFromRoute?: boolean }
 export interface AccessAdded { id: string; warnings: string[] }
 export interface Viewer { userId: string; displayName: string; via: string }
 export interface EffectiveViewers { count: number; truncated: boolean; people: Viewer[] }

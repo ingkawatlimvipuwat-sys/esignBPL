@@ -225,9 +225,13 @@
       "not_pending": "Someone already decided this request.",
       "forbidden": "You are not allowed to do this.",
       "status404": "This item no longer exists.",
-      "status422": "Check the values and try again."
+      "status422": "Check the values and try again.",
+      "active_signatory": "This person is on the signing route. Remove them from the route as well, or replace them on the route first. A person who has already signed cannot be excluded now.",
+      "route_empty": "They are the only required signer, so they cannot be removed. Replace them on the route first.",
+      "stage_empty": "They are the only person in their stage. Replace them on the route first."
     },
-    "requestsFailed": "The list of exclusion requests could not be loaded. Try again."
+    "requestsFailed": "The list of exclusion requests could not be loaded. Try again.",
+    "removeAndExclude": "Remove from route and exclude"
   },
   "common": {
     "unknown": "Unknown",
