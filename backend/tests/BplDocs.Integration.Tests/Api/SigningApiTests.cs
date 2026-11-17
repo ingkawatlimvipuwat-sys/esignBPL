@@ -260,4 +260,25 @@ public class SigningApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         var id = await SignedScanApiTests.PaperDocAsync(api, "Sign paper");
         await Sign(await api.ClientAsAsync("fin-admin"), id).ShouldBeProblem(HttpStatusCode.Forbidden, "forbidden");
     }
+
+    [Fact]
+    public async Task My_actions_show_what_to_sign_what_is_coming_and_what_the_admin_must_finish()
+    {
+        var id = await StartedAsync(api, "Sign my actions", "Ordered", [["employee"], ["vp"]], isFinal: false);
+        async Task<List<string>> Kinds(string user) =>
+            (await (await api.ClientAsAsync(user)).GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/my/actions", Ct)).GetProperty("items").EnumerateArray()
+                .Where(a => a.GetProperty("documentId").GetGuid() == id).Select(a => a.GetProperty("kind").GetString()!).ToList();
+        (await Kinds("employee")).ShouldBe(["to_sign"]);
+        (await Kinds("vp")).ShouldBe(["assigned_not_released"]);
+        (await Kinds("md")).ShouldBeEmpty();
+        (await Kinds("fin-admin")).ShouldBeEmpty();
+        await SignOk(api, "employee", id);
+        (await Kinds("employee")).ShouldBeEmpty();
+        (await Kinds("vp")).ShouldBe(["to_sign"]);
+        await SignOk(api, "vp", id);
+        (await Kinds("fin-admin")).ShouldBe(["route_not_final"]);
+        // the creator sees it under "not finished" until it is completed
+        var requests = await (await api.ClientAsAsync("creator")).GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/my/requests?status=notFinished&pageSize=100", Ct);
+        requests.GetProperty("items").EnumerateArray().ShouldContain(d => d.GetProperty("id").GetGuid() == id);
+    }
 }

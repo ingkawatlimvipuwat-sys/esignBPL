@@ -381,6 +381,8 @@ public class DocumentApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         await RouteKit.ReadyRouteAsync(api, b.Id);
         var detail = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/documents/{b.Id}", Ct);
         (await admin.PostAsJsonAsync($"/api/v1/documents/{b.Id}/confirm", new { signatureMethod = "Electronic", classification = "GeneralInternal", expectedVersion = detail.GetProperty("concurrencyToken").GetUInt32() }, Ct)).EnsureSuccessStatusCode();
+        // In progress counts as not finished (Stage 3); the signer rejecting it makes it finished.
+        (await (await api.ClientAsAsync("employee")).PostAsJsonAsync($"/api/v1/documents/{b.Id}/reject", new { reason = "not needed" }, Ct)).EnsureSuccessStatusCode();
 
         var all = await creator.GetFromJsonAsync<JsonElement>("/api/v1/my/requests", Ct);
         var counts = all.GetProperty("counts");

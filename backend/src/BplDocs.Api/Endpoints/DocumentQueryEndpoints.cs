@@ -82,7 +82,8 @@ public static class DocumentQueryEndpoints
     public sealed record PagingQuery(int Page = 1, int PageSize = 25);
     /// Still needs someone's work. Registered (Stage 1 records; Electronic until Stage 3), Completed and Cancelled count as finished.
     private static readonly DocumentStatus[] NotFinished =
-        [DocumentStatus.Draft, DocumentStatus.AwaitingSignatures, DocumentStatus.AwaitingVerification, DocumentStatus.ReturnedForCorrection];
+        [DocumentStatus.Draft, DocumentStatus.AwaitingSignatures, DocumentStatus.AwaitingVerification, DocumentStatus.ReturnedForCorrection,
+         DocumentStatus.InProgress, DocumentStatus.Finalising];
     /// notFinished = NotFinished statuses; finished = everything else. Counts ignore the status filter.
     public sealed record RequestCounts(int NotFinished, int Finished, int All);
     public sealed record MyRequestsPage(List<DocumentListItem> Items, int Total, int Page, int PageSize, RequestCounts Counts);
@@ -299,7 +300,48 @@ public static class DocumentQueryEndpoints
                 r.RequestedAt, r.Id, r.Reason, names.GetValueOrDefault(r.RequestedBy), names.GetValueOrDefault(r.TargetUserId))));
         }
         var paperTruncated = await PaperActionsAsync(db, actor, items, ct);
-        return new ActionsResponse(items, draftsTruncated || requestsTruncated || paperTruncated);
+        var electronicTruncated = await ElectronicActionsAsync(db, actor, items, ct);
+        return new ActionsResponse(items, draftsTruncated || requestsTruncated || paperTruncated || electronicTruncated);
+    }
+
+    /// Stage 3. For a signer: `to_sign` (their stage is open) and `assigned_not_released` (on the route, not yet their turn).
+    /// For route admins: `route_not_final` (everyone signed, route not marked final) and `finalising_failed`.
+    private static async Task<bool> ElectronicActionsAsync(BplDocsDbContext db, Actor actor, List<ActionItem> items, CancellationToken ct)
+    {
+        var truncated = false;
+        var mine = await (from a in db.SignatoryAssignments.AsNoTracking()
+                          join st in db.RouteStages.AsNoTracking() on a.StageId equals st.Id
+                          join r in db.WorkflowRevisions.AsNoTracking() on a.RevisionId equals r.Id
+                          join d in db.Documents.AsNoTracking().VisibleTo(actor) on a.DocumentId equals d.Id
+                          where a.UserId == actor.UserId && a.Status == AssignmentStatus.Assigned && r.ClosedAt == null
+                                && d.Status == DocumentStatus.InProgress && d.SignatureMethod == SignatureMethod.Electronic
+                          orderby a.CreatedAt, a.Id
+                          select new { d.Id, d.Reference, d.Title, a.CreatedAt, st.ReleasedAt, a.FieldConfirmed }).Take(ActionCandidateLimit + 1).ToListAsync(ct);
+        truncated |= mine.Count > ActionCandidateLimit;
+        items.AddRange(mine.Take(ActionCandidateLimit).Select(m => m.ReleasedAt is not null && m.FieldConfirmed
+            ? new ActionItem("to_sign", m.Id, m.Reference, m.Title, m.ReleasedAt.Value, null, null, null, null)
+            : new ActionItem("assigned_not_released", m.Id, m.Reference, m.Title, m.CreatedAt, null, null, null, null)));
+
+        var records = actor.Has(Capability.RecordsAdministration);
+        var adminDepts = actor.AdminDepartmentIds.ToList();
+        if (!records && adminDepts.Count == 0) return truncated;
+        var rows = await db.Documents.AsNoTracking().VisibleTo(actor)
+            .Where(d => d.SignatureMethod == SignatureMethod.Electronic && (d.Status == DocumentStatus.InProgress || d.Status == DocumentStatus.Finalising) && (records || adminDepts.Contains(d.DepartmentId)))
+            .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id).Take(ActionCandidateLimit + 1).Select(d => new { d.Id, d.Reference, d.Title, d.CreatedAt, d.Status }).ToListAsync(ct);
+        truncated |= rows.Count > ActionCandidateLimit;
+        foreach (var d in rows.Take(ActionCandidateLimit))
+        {
+            if (d.Status == DocumentStatus.Finalising)
+            {
+                var failed = await db.FinalisationJobs.AsNoTracking().Where(j => j.DocumentId == d.Id && j.Status == FinalisationStatus.Pending && j.Attempts > 0).FirstOrDefaultAsync(ct);
+                if (failed is not null) items.Add(new ActionItem("finalising_failed", d.Id, d.Reference, d.Title, failed.CreatedAt, null, null, null, null));
+                continue;
+            }
+            if (await RouteEndpoints.LoadOpenAsync(db, d.Id, ct) is { } state && !state.Revision.IsFinal && RouteRules.AllCurrentSigned(state.Facts()))
+                items.Add(new ActionItem("route_not_final", d.Id, d.Reference, d.Title, d.CreatedAt, null, null, null, null));
+        }
+        db.ChangeTracker.Clear();   // LoadOpenAsync tracks; this is a read
+        return truncated;
     }
 
     /// Stage 2 work for paper admins (department admins of the document's department, records administrators who can view):
