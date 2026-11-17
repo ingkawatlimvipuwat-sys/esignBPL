@@ -143,11 +143,11 @@ public sealed partial class LocalFileStore(string root) : IFileStore
     }
 
     private static readonly Regex TempKey = new(
-        @"^(quarantine/[0-9a-f]{32}|documents/[0-9a-f]{32}/[0-9a-f]{32}/[0-9a-f]{32}\.(pdf|bin))\.tmp-[0-9a-f]{32}$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        @"^(quarantine/[0-9a-f]{32}|documents/[0-9a-f]{32}/[0-9a-f]{32}/[0-9a-f]{32}\.(pdf|bin|json))\.tmp-[0-9a-f]{32}$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     // Allowlist of exactly the key shapes StorageKeys produces; anything else is rejected before touching the disk.
     private static readonly Regex ObjectKey = new(
-        @"^(quarantine/[0-9a-f]{32}|documents/[0-9a-f]{32}/[0-9a-f]{32}/[0-9a-f]{32}\.(pdf|bin))$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        @"^(quarantine/[0-9a-f]{32}|documents/[0-9a-f]{32}/[0-9a-f]{32}/[0-9a-f]{32}\.(pdf|bin|json))$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex ListPrefix = new(
         @"^(quarantine|documents|documents/[0-9a-f]{32}|documents/[0-9a-f]{32}/[0-9a-f]{32})$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 

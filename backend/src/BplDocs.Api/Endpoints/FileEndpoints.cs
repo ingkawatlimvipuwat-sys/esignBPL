@@ -33,7 +33,7 @@ public static class FileEndpoints
         var file = await db.FileArtifacts.AsNoTracking()
             .Where(f => f.Id == fileId && f.Status == FileStatus.Ready &&
                         db.DocumentVersions.Any(v => v.Id == f.VersionId && v.DocumentId == id))
-            .Select(f => new { f.StorageKey, f.OriginalFilename, f.Sha256, f.SizeBytes, VersionId = f.VersionId })
+            .Select(f => new { f.StorageKey, f.OriginalFilename, f.Sha256, f.SizeBytes, VersionId = f.VersionId, f.MediaType })
             .SingleOrDefaultAsync(ct);
         if (file is null) return Problems.DocumentNotFound();
 
@@ -54,7 +54,8 @@ public static class FileEndpoints
         c.Response.Headers.CacheControl = "no-store";
         c.Response.Headers["X-Content-Type-Options"] = "nosniff";
         if (inline) c.Response.Headers["Content-Security-Policy"] = "sandbox";
-        return Results.Stream(stream, "application/pdf", enableRangeProcessing: false);
+        // Only the two types the system itself produces are ever served; everything else is a PDF that passed inspection.
+        return Results.Stream(stream, file.MediaType == "application/json" ? "application/json; charset=utf-8" : "application/pdf", enableRangeProcessing: false);
     }
 
     /// RFC 5987/6266: ASCII fallback `filename` plus percent-encoded UTF-8 `filename*`; quotes, CR/LF and other control characters removed.

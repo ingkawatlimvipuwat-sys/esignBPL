@@ -3,6 +3,10 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Noto Sans Thai (SIL OFL 1.1, backend/licenses/noto-sans-thai-OFL.txt): embedded in the final signed PDF (D-040). -->
+    <EmbeddedResource Include="Signing/Fonts/NotoSansThai.ttf" LogicalName="BplDocs.NotoSansThai.ttf" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\BplDocs.Domain\BplDocs.Domain.csproj" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />

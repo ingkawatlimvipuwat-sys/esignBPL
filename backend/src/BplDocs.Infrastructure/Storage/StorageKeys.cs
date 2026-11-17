@@ -5,5 +5,5 @@ public static class StorageKeys
 {
     public static string Quarantine(Guid fileId) => $"quarantine/{fileId:N}";
     public static string Final(Guid documentId, Guid versionId, Guid fileId, string extension) =>
-        $"documents/{documentId:N}/{versionId:N}/{fileId:N}{(extension is ".pdf" ? ".pdf" : ".bin")}";
+        $"documents/{documentId:N}/{versionId:N}/{fileId:N}{(extension is ".pdf" or ".json" ? extension : ".bin")}";
 }

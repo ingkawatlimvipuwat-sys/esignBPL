@@ -22,6 +22,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Storage:Root", StorageRoot);
         builder.UseSetting("Seed:Synthetic", "true");
         builder.UseSetting("Auth:DevLogin:Enabled", "true");
+        builder.UseSetting("Finalisation:WorkerEnabled", "false");       // tests run FinalisationService themselves, so states are predictable
         builder.UseSetting("Auth:DevLogin:AllowNullRemoteIp", "true");   // in-memory TestServer requests have no remote address
         if (MaxUploadBytes is { } max) builder.UseSetting("Uploads:MaxBytes", max.ToString());
     }

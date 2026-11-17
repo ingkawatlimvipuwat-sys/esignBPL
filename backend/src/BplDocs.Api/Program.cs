@@ -20,6 +20,8 @@ if (builder.Environment.IsDevelopment()) builder.Services.AddSingleton<IMalwareS
 else builder.Services.AddSingleton<IMalwareScanner, NotConfiguredScanner>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<UploadService>();
+builder.Services.AddScoped<BplDocs.Infrastructure.Signing.FinalisationService>();
+if (builder.Configuration.GetValue("Finalisation:WorkerEnabled", true)) builder.Services.AddHostedService<BplDocs.Api.FinalisationWorker>();
 builder.Services.AddScoped<CurrentActor>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddProblemDetails();
