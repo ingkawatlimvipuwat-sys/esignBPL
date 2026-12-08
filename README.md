@@ -6,6 +6,7 @@ Status: Stage 0–1 (foundations and central register), Stage 2 (paper signing) 
 - UI spec: `docs/superpowers/specs/2026-11-03-document-management-ui-design.md`
 - Plans: `docs/superpowers/plans/2026-11-03-stage-0-1-register.md`, `docs/superpowers/plans/2026-11-04-stage-2-physical.md`, `docs/superpowers/plans/2026-11-04-stage-3-electronic.md`
 - Decisions: `docs/DECISIONS.md`
+- **Open items at IT handover (EN/TH): `docs/OPEN-ITEMS.md`**
 
 ## Status
 
