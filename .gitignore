@@ -1,0 +1,21 @@
+# .NET
+bin/
+obj/
+*.user
+TestResults/
+# Node
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+# Local data (never commit)
+.data/
+*.dump
+.env
+.env.*
+!.env.example
+# Local dotnet tools
+backend/.tools/
+# Frontend build output served by the API
+backend/src/BplDocs.Api/wwwroot/
